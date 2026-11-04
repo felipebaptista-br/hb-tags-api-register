@@ -23,7 +23,7 @@ Conta de quem cadastra a pulseira. A tabela se chama `"user"` porque `user` é p
 | `consent_at` | timestamptz | consentimento, quando existir |
 | `created_at` | timestamptz | padrão `now()` |
 
-Nenhuma rota devolve dados de `"user"`.
+`POST /api/auth/register` devolve só `id` e `email`. Nenhuma rota devolve telefone, senha ou consentimento.
 
 ### category
 
@@ -97,9 +97,35 @@ O limite é 5 requisições por segundo por IP, com rajada de 20. Vale para toda
 
 CORS em rotas públicas de leitura (`resolve`, `public/tags`, `categories`) e nas rotas `/api/auth` e `/api/me` (GET, POST, PATCH). `Access-Control-Allow-Origin` é exatamente `FRONTEND_ORIGIN`. Headers: `Content-Type`, `X-Request-ID`, `Authorization`. `OPTIONS` responde `204`. Admin não tem CORS.
 
-Sessão do responsável: JWT HS256 no header `Authorization: Bearer`. Validade 7 dias. E-mails de código saem pelo EmailJS (`EMAILJS_SERVICE_ID`, `EMAILJS_TEMPLATE_ID`, `EMAILJS_PUBLIC_KEY`, `EMAILJS_PRIVATE_KEY`). Sem as quatro vars, a API só registra o código no log. Códigos de e-mail expiram em 15 minutos.
+Sessão do responsável: JWT HS256 no header `Authorization: Bearer <token>`. Claims: `sub` (id do usuário), `iat` e `exp`. Validade 7 dias. Token ausente, malformado, com assinatura inválida ou expirado: `401 {"error":"unauthorized"}`.
+
+E-mails de código saem pelo EmailJS (`EMAILJS_SERVICE_ID`, `EMAILJS_TEMPLATE_ID`, `EMAILJS_PUBLIC_KEY`, `EMAILJS_PRIVATE_KEY`). Sem as quatro vars, a API só registra o código no log. O código tem 6 dígitos, vale 15 minutos e é de uso único. Um novo envio do mesmo propósito marca os códigos abertos anteriores como usados.
 
 ## Rotas
+
+| Método | Caminho | Auth | Ação |
+| --- | --- | --- | --- |
+| POST | `/api/admin/tags` | `x-api-key` | Cria tags `GENERATED` e devolve o `access_code` |
+| POST | `/api/admin/tags/access-codes` | `x-api-key` | Gera `access_code` para tags antigas sem `pin_hash` |
+| GET | `/api/admin/tags` | `x-api-key` | Lista tags em JSON ou CSV |
+| POST | `/api/admin/tags/qrs` | `x-api-key` | Cria tags e devolve um ZIP de QR |
+| GET | `/api/admin/tags/qrs` | `x-api-key` | Exporta o ZIP das tags ainda `GENERATED` |
+| POST | `/api/auth/register` | nenhuma | Cria a conta e envia o código de e-mail |
+| POST | `/api/auth/verify-email` | nenhuma | Confirma o e-mail e devolve o JWT |
+| POST | `/api/auth/login` | nenhuma | Entra com e-mail e senha |
+| POST | `/api/auth/password/change-request` | Bearer | Envia o código de troca de senha |
+| POST | `/api/auth/password/change` | Bearer | Troca a senha |
+| GET | `/api/me/tags` | Bearer | Lista as pulseiras do dono |
+| GET | `/api/me/tags/{id}` | Bearer | Detalhe de uma pulseira do dono |
+| PATCH | `/api/me/tags/{id}` | Bearer | Atualiza categoria e/ou perfil |
+| POST | `/api/me/tags/{id}/activate` | Bearer | Ativa uma pulseira `GENERATED` |
+| POST | `/api/me/tags/{id}/suspend` | Bearer | Suspende uma pulseira `ACTIVATED` |
+| GET | `/api/tags/{id}/resolve` | nenhuma | Diz o próximo passo do QR |
+| GET | `/api/public/tags/{id}` | nenhuma | Perfil público de uma pulseira ativada |
+| GET | `/api/categories` | nenhuma | Lista categorias ativas |
+| GET | `/healthz` | nenhuma | Ping do banco |
+
+`OPTIONS` nas rotas com CORS responde `204` e não executa a ação. Método que a rota não aceita: `405 {"error":"method_not_allowed"}`. Nas rotas admin, chave inválida responde `401` antes da checagem de método.
 
 ### POST /api/admin/tags
 
@@ -202,43 +228,207 @@ Query inválida: `400 {"error":"invalid_query"}`. Página sem tags: `200` com um
 
 ### POST /api/auth/register
 
-Cria conta. Corpo: `name` (1–120), `email`, `password` (8–72), `consent: true`, `phone` opcional E.164. Envia código por e-mail. `201 {"id","email"}`. Sem JWT até verificar. `409 email_taken`.
+Cria a conta do responsável e envia o código de verificação (`email_verify`). Sem autenticação. Só `POST`. Não devolve JWT: o login só passa depois de `POST /api/auth/verify-email`.
+
+Corpo JSON, no máximo 4 KB. Um segundo valor JSON depois do objeto é `invalid_body`.
+
+```json
+{
+  "name": "Maria Demo",
+  "email": "maria@exemplo.com",
+  "password": "senha-longa",
+  "consent": true,
+  "phone": "+5511999999999"
+}
+```
+
+| Campo | Regra |
+| --- | --- |
+| `name` | obrigatório depois do trim. De 1 a 120 caracteres |
+| `email` | obrigatório. A API grava em minúsculas, no máximo 254 caracteres, no formato `local@dominio.tld` |
+| `password` | de 8 a 72 caracteres (contados em runas, não em bytes) |
+| `consent` | tem de ser `true`. Grava `consent_at` |
+| `phone` | opcional. Ausente, `null` ou string vazia ficam nulos. Se vier, E.164: `+`, primeiro dígito de 1 a 9, e mais 6 a 14 dígitos |
+
+Campo fora da regra, JSON inválido ou corpo acima de 4 KB: `400 {"error":"invalid_body"}`.
+
+`201`:
+
+```json
+{"id":"7c9e6679-7425-40de-944b-e07fc1f90ae7","email":"maria@exemplo.com"}
+```
+
+A senha fica só como hash. A resposta não traz telefone, nome nem o código.
+
+Se o e-mail já existe e ainda não foi verificado, a API atualiza nome, telefone, senha e consentimento e envia um código novo. A resposta continua `201` com o mesmo `id`. Se o e-mail já foi verificado: `409 {"error":"email_taken"}`. Falha ao gravar ou ao enviar o e-mail: `500 {"error":"internal"}`. A conta pode já estar gravada quando o envio falha.
 
 ### POST /api/auth/verify-email
 
-Corpo: `email`, `code` (6 dígitos). `200 {"token":"..."}`.
+Confirma o e-mail e devolve a sessão. Sem autenticação. Só `POST`. O código conferido é o de propósito `email_verify`.
+
+Corpo JSON, no máximo 4 KB:
+
+```json
+{"email":"maria@exemplo.com","code":"123456"}
+```
+
+`email` segue a mesma regra do cadastro. `code` tem 6 caracteres depois do trim. Fora disso: `400 {"error":"invalid_body"}`.
+
+`200`:
+
+```json
+{"token":"<jwt>"}
+```
+
+O token é o JWT descrito nas regras comuns. A API marca `email_verified_at` e consome o código. Um segundo uso do mesmo código falha.
+
+E-mail inexistente, código errado ou expirado: `401 {"error":"invalid_code"}`. A resposta não diz qual dos três foi.
 
 ### POST /api/auth/login
 
-Corpo: `email`, `password`. Exige e-mail verificado. `200 {"token":"..."}`.
+Entra com e-mail e senha. Sem autenticação. Só `POST`. Exige e-mail já verificado.
+
+Corpo JSON, no máximo 4 KB:
+
+```json
+{"email":"maria@exemplo.com","password":"senha-longa"}
+```
+
+E-mail fora do formato ou senha vazia: `400 {"error":"invalid_body"}`.
+
+`200`:
+
+```json
+{"token":"<jwt>"}
+```
+
+E-mail inexistente, e-mail ainda não verificado ou senha errada: `401 {"error":"unauthorized"}`. A resposta não distingue os três casos.
 
 ### POST /api/auth/password/change-request
 
-Bearer. Envia código de troca de senha. `204`.
+Pede o código de troca de senha (`password_change`) para o e-mail da conta do token. Exige Bearer. Só `POST`. Não lê corpo.
+
+`204` sem corpo. O código vale 15 minutos e invalida os códigos de troca ainda abertos. Falha ao gravar ou ao enviar: `500 {"error":"internal"}`.
 
 ### POST /api/auth/password/change
 
-Bearer. Corpo: `code`, `current_password`, `new_password`. `204`.
+Troca a senha da conta do token. Exige Bearer. Só `POST`. Confere a senha atual e o código `password_change`.
+
+Corpo JSON, no máximo 4 KB:
+
+```json
+{
+  "code": "123456",
+  "current_password": "senha-longa",
+  "new_password": "senha-nova-longa"
+}
+```
+
+`code` tem 6 caracteres depois do trim. `new_password` segue a mesma faixa do cadastro (8 a 72 caracteres). Fora disso: `400 {"error":"invalid_body"}`.
+
+Senha atual errada: `401 {"error":"unauthorized"}`. Nesse caso o código não é consumido. Código errado ou expirado: `401 {"error":"invalid_code"}`.
+
+`204` sem corpo. A senha antiga deixa de valer. Os JWT já emitidos continuam válidos até expirar.
 
 ### GET /api/me/tags
 
-Bearer. Lista pulseiras do dono (`id`, `status`, `batch`, `url`, `category`, `profile`, `activated_at`).
+Lista as pulseiras cujo `user_id` é o `sub` do token. Exige Bearer. Só `GET`. Sem query e sem paginação. A ordem é `created_at` e depois `id`.
 
-### POST /api/me/tags/{id}/activate
+`200`:
 
-Bearer. Só `GENERATED`. Corpo: `access_code`, `category_slug`, `profile_data` (objeto JSON). `200 {"id","status":"ACTIVATED"}`.
+```json
+{
+  "tags": [
+    {
+      "id": "23456789AC",
+      "status": "ACTIVATED",
+      "batch": "lote-2026-10",
+      "url": "https://hbtags.com.br/23456789AC",
+      "category": {"slug": "pet", "name": "Pets"},
+      "profile": {
+        "identity": {"display_name": "Rex"},
+        "visibility": {"identity.display_name": "public"}
+      },
+      "activated_at": "2026-10-01T12:00:00Z"
+    }
+  ]
+}
+```
+
+`profile` é o `profile_data` inteiro, inclusive o mapa `visibility`. A filtragem da seção [Visibilidade do perfil](#visibilidade-do-perfil) não se aplica aqui. `category` sai quando a pulseira tem categoria (`slug` e `name`). `profile` sai quando há JSON gravado. `activated_at` sai quando a ativação aconteceu. `batch` é `null` quando a tag não tem lote. Lista vazia: `{"tags":[]}`.
 
 ### GET /api/me/tags/{id}
 
-Bearer. Detalhe do dono, perfil completo.
+Detalhe de uma pulseira do dono. Exige Bearer. Só `GET`. O corpo é o mesmo objeto de um item da lista, sem o envelope `tags`.
+
+O `id` tem de casar com `^[2-9A-HJKMNP-Z]{10}$`. Fora do formato, inexistente ou de outro dono: `404 {"error":"not_found"}`. A resposta não diz qual dos casos foi.
 
 ### PATCH /api/me/tags/{id}
 
-Bearer. Só `ACTIVATED` do dono. Corpo com `category_slug` e/ou `profile_data`. `200` com a tag atualizada.
+Atualiza categoria e/ou perfil de uma pulseira `ACTIVATED` do dono. Exige Bearer. Só `PATCH`. O `id` fora do formato: `404 {"error":"not_found"}`.
+
+Corpo JSON, no máximo 4 KB. Pelo menos um dos dois campos:
+
+```json
+{
+  "category_slug": "pet",
+  "profile_data": {
+    "identity": {"display_name": "Rex"},
+    "visibility": {"identity.display_name": "public"}
+  }
+}
+```
+
+| Campo | Regra |
+| --- | --- |
+| `category_slug` | opcional. Se vier, a categoria precisa existir e estar ativa. Substitui `category_id` |
+| `profile_data` | opcional. Se vier, tem de ser um objeto JSON. Substitui `profile_data` por inteiro. Não faz merge |
+
+Os dois ausentes, slug desconhecido ou inativo, ou `profile_data` que não seja objeto: `400 {"error":"invalid_body"}`.
+
+Pulseira de outro dono, inexistente, ou com status diferente de `ACTIVATED`: `409 {"error":"conflict"}`.
+
+`200` devolve a pulseira no mesmo formato do GET, já com os campos novos.
+
+### POST /api/me/tags/{id}/activate
+
+Vincula uma pulseira `GENERATED` sem dono à conta do token. Exige Bearer. Só `POST`. O `id` fora do formato: `404 {"error":"not_found"}`.
+
+Corpo JSON, no máximo 4 KB. Os três campos são obrigatórios:
+
+```json
+{
+  "access_code": "A3K7MNPQ",
+  "category_slug": "pet",
+  "profile_data": {
+    "identity": {"display_name": "Rex"}
+  }
+}
+```
+
+`access_code` não pode ser vazio depois do trim. `category_slug` não pode ser vazio e precisa ser uma categoria ativa. `profile_data` tem de ser um objeto JSON. Fora disso: `400 {"error":"invalid_body"}`.
+
+A API confere o código contra o `pin_hash`. Código que não confere: `401 {"error":"invalid_access_code"}`. Tag `GENERATED` sem `pin_hash`: `409 {"error":"access_code_missing"}` (gerar códigos em `POST /api/admin/tags/access-codes`). Id inexistente ou status diferente de `GENERATED`: `409 {"error":"conflict"}`.
+
+Efeito: `status` passa a `ACTIVATED`, grava `user_id`, `category_id`, `profile_data` e `activated_at`. O `pin_hash` permanece e não sai na resposta.
+
+`200`:
+
+```json
+{"id":"23456789AB","status":"ACTIVATED"}
+```
 
 ### POST /api/me/tags/{id}/suspend
 
-Bearer. `ACTIVATED` → `SUSPENDED`, irreversível. `200 {"id","status":"SUSPENDED"}`.
+Marca uma pulseira `ACTIVATED` do dono como `SUSPENDED`. Exige Bearer. Só `POST`. Não lê corpo. O `id` fora do formato: `404 {"error":"not_found"}`.
+
+A mudança não volta atrás nesta versão. Outro status, outro dono ou id inexistente: `409 {"error":"conflict"}`.
+
+`200`:
+
+```json
+{"id":"23456789AC","status":"SUSPENDED"}
+```
 
 ### GET /api/tags/{id}/resolve
 
@@ -303,6 +493,8 @@ Sem autenticação. Lista categorias com `active = true`, ordenadas pelo nome.
 Sem autenticação e sem rate limit. `200 {"status":"ok"}` se o banco responder ao ping em até 2 segundos. Caso contrário `503 {"error":"unavailable"}`.
 
 ## Visibilidade do perfil
+
+Vale só para `GET /api/public/tags/{id}`. Em `/api/me` o perfil sai inteiro, inclusive o mapa `visibility`.
 
 Cada campo do formulário tem uma chave, muitas vezes com ponto: `health.blood_type`, `contacts`, `health.health_plan.card_number`.
 

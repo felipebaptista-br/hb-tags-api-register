@@ -1,8 +1,8 @@
 # hb-tags-api-register
 
-API do MVP de pulseiras com QR code. Gera tags, resolve o próximo passo de um QR e devolve só os campos públicos de uma pulseira ativada.
+API do MVP de pulseiras com QR code. Gera tags, autentica o responsável, ativa e gerencia as pulseiras do dono, resolve o próximo passo de um QR e devolve só os campos públicos de uma pulseira ativada.
 
-A API não cadastra usuários, não ativa tags, não faz login, checkout nem notificações.
+Checkout e o frontend não estão nesta API.
 
 Rotas, modelo, erros e visibilidade do perfil: [docs/API.md](docs/API.md).
 
