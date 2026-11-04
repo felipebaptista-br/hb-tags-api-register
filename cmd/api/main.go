@@ -12,6 +12,7 @@ import (
 
 	"github.com/felipebaptista-br/hb-tags-api-register/internal/config"
 	"github.com/felipebaptista-br/hb-tags-api-register/internal/httpapi"
+	"github.com/felipebaptista-br/hb-tags-api-register/internal/mailer"
 	"github.com/felipebaptista-br/hb-tags-api-register/internal/store"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"golang.org/x/time/rate"
@@ -42,9 +43,22 @@ func main() {
 	}
 	poolCancel()
 
+	var mail mailer.Mailer
+	if mailer.UseEmailJS(cfg.EmailJSServiceID, cfg.EmailJSTemplateID, cfg.EmailJSPublicKey, cfg.EmailJSPrivateKey) {
+		logger.Info("mailer", "mode", "emailjs")
+		mail = &mailer.EmailJS{
+			ServiceID:  cfg.EmailJSServiceID,
+			TemplateID: cfg.EmailJSTemplateID,
+			PublicKey:  cfg.EmailJSPublicKey,
+			PrivateKey: cfg.EmailJSPrivateKey,
+		}
+	} else {
+		logger.Info("mailer", "mode", "log")
+		mail = &mailer.Log{Logger: logger}
+	}
 	server := &http.Server{
 		Addr:              ":" + cfg.Port,
-		Handler:           httpapi.New(cfg, store.New(pool), logger, rate.Limit(5), 20, 10*time.Second),
+		Handler:           httpapi.New(cfg, store.New(pool), mail, logger, rate.Limit(5), 20, 10*time.Second),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       15 * time.Second,
 		WriteTimeout:      15 * time.Second,

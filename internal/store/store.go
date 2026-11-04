@@ -30,9 +30,16 @@ func (s *Store) Ping(ctx context.Context) error {
 
 // GeneratedTag is a row created by the admin batch insert.
 type GeneratedTag struct {
-	ID     string
-	Status string
+	ID         string
+	Status     string
+	AccessCode string // plaintext, only available at creation or backfill
 }
+
+// AccessCodeHasher turns a plaintext access code into pin_hash.
+type AccessCodeHasher func(code string) (string, error)
+
+// AccessCodeGenerator produces plaintext access codes.
+type AccessCodeGenerator func() (string, error)
 
 // ListedTag is a tag row safe to return from the admin list.
 type ListedTag struct {
@@ -62,9 +69,9 @@ type Category struct {
 type IDGenerator func(n int) ([]string, error)
 
 // InsertGeneratedTags inserts quantity rows with status GENERATED inside one transaction.
-// Each attempt inserts the still-missing ids and ignores primary-key conflicts.
+// Each row gets a pin_hash from a fresh access code. Plaintext codes are returned once.
 // After idInsertAttempts the transaction rolls back if the batch is incomplete.
-func (s *Store) InsertGeneratedTags(ctx context.Context, quantity int, batch *string, generate IDGenerator) ([]GeneratedTag, error) {
+func (s *Store) InsertGeneratedTags(ctx context.Context, quantity int, batch *string, generate IDGenerator, newCode AccessCodeGenerator, hash AccessCodeHasher) ([]GeneratedTag, error) {
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
 		return nil, err
@@ -73,25 +80,55 @@ func (s *Store) InsertGeneratedTags(ctx context.Context, quantity int, batch *st
 
 	created := make([]GeneratedTag, 0, quantity)
 	for attempt := 0; attempt < idInsertAttempts && len(created) < quantity; attempt++ {
-		ids, err := generate(quantity - len(created))
+		need := quantity - len(created)
+		ids, err := generate(need)
 		if err != nil {
 			return nil, err
+		}
+		codes := make([]string, len(ids))
+		hashes := make([]string, len(ids))
+		for i := range ids {
+			code, err := newCode()
+			if err != nil {
+				return nil, err
+			}
+			h, err := hash(code)
+			if err != nil {
+				return nil, err
+			}
+			codes[i] = code
+			hashes[i] = h
 		}
 		rows, err := tx.Query(ctx, `
-			INSERT INTO tag (id, batch)
-			SELECT t.id, $2
-			FROM unnest($1::text[]) AS t(id)
+			INSERT INTO tag (id, batch, pin_hash)
+			SELECT t.id, $2, t.pin_hash
+			FROM unnest($1::text[], $3::text[]) AS t(id, pin_hash)
 			ON CONFLICT DO NOTHING
-			RETURNING id, status::text
-		`, ids, batch)
+			RETURNING id, status::text, pin_hash
+		`, ids, batch, hashes)
 		if err != nil {
 			return nil, err
 		}
-		got, err := pgx.CollectRows(rows, pgx.RowToStructByPos[GeneratedTag])
+		type inserted struct {
+			ID      string
+			Status  string
+			PinHash string
+		}
+		got, err := pgx.CollectRows(rows, pgx.RowToStructByPos[inserted])
 		if err != nil {
 			return nil, err
 		}
-		created = append(created, got...)
+		byID := make(map[string]string, len(ids))
+		for i, id := range ids {
+			byID[id] = codes[i]
+		}
+		for _, row := range got {
+			created = append(created, GeneratedTag{
+				ID:         row.ID,
+				Status:     row.Status,
+				AccessCode: byID[row.ID],
+			})
+		}
 	}
 	if len(created) < quantity {
 		return nil, ErrIDGenerationFailed
@@ -100,6 +137,55 @@ func (s *Store) InsertGeneratedTags(ctx context.Context, quantity int, batch *st
 		return nil, err
 	}
 	return created, nil
+}
+
+// AssignAccessCodes sets pin_hash on GENERATED tags that still lack one.
+func (s *Store) AssignAccessCodes(ctx context.Context, batch *string, newCode AccessCodeGenerator, hash AccessCodeHasher) ([]GeneratedTag, error) {
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback(ctx)
+
+	rows, err := tx.Query(ctx, `
+		SELECT id FROM tag
+		WHERE status = 'GENERATED' AND pin_hash IS NULL
+		  AND ($1::text IS NULL OR batch = $1)
+		ORDER BY created_at, id
+		FOR UPDATE
+	`, batch)
+	if err != nil {
+		return nil, err
+	}
+	ids, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return nil, err
+	}
+	out := make([]GeneratedTag, 0, len(ids))
+	for _, id := range ids {
+		code, err := newCode()
+		if err != nil {
+			return nil, err
+		}
+		h, err := hash(code)
+		if err != nil {
+			return nil, err
+		}
+		tag, err := tx.Exec(ctx, `
+			UPDATE tag SET pin_hash = $2
+			WHERE id = $1 AND status = 'GENERATED' AND pin_hash IS NULL
+		`, id, h)
+		if err != nil {
+			return nil, err
+		}
+		if tag.RowsAffected() == 1 {
+			out = append(out, GeneratedTag{ID: id, Status: "GENERATED", AccessCode: code})
+		}
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return nil, err
+	}
+	return out, nil
 }
 
 // ListTags returns one page of tags, optionally filtered by batch.

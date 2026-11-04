@@ -53,9 +53,10 @@ func TestCreateTagsCreated(t *testing.T) {
 		Count int     `json:"count"`
 		Batch *string `json:"batch"`
 		Tags  []struct {
-			ID     string `json:"id"`
-			Status string `json:"status"`
-			URL    string `json:"url"`
+			ID         string `json:"id"`
+			Status     string `json:"status"`
+			URL        string `json:"url"`
+			AccessCode string `json:"access_code"`
 		} `json:"tags"`
 	}
 	if err := json.Unmarshal(rec.Body.Bytes(), &created); err != nil {
@@ -77,6 +78,9 @@ func TestCreateTagsCreated(t *testing.T) {
 		}
 		if tag.URL != "https://app.example/"+tag.ID {
 			t.Fatalf("url = %s", tag.URL)
+		}
+		if len(tag.AccessCode) != 8 {
+			t.Fatalf("access_code = %q", tag.AccessCode)
 		}
 		seen[tag.ID] = struct{}{}
 	}

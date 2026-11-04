@@ -50,7 +50,7 @@ func TestTagQRZip(t *testing.T) {
 
 	var userID, categoryID string
 	if err := pool.QueryRow(ctx, `
-		INSERT INTO "user" (name, email) VALUES ('Ana', 'ana-qrs@example.com') RETURNING id::text
+		INSERT INTO "user" (name, email, password_hash) VALUES ('Ana', 'ana-qrs@example.com', '!') RETURNING id::text
 	`).Scan(&userID); err != nil {
 		t.Fatal(err)
 	}

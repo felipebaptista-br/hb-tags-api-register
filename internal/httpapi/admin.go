@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"strconv"
 
+	"github.com/felipebaptista-br/hb-tags-api-register/internal/auth"
 	"github.com/felipebaptista-br/hb-tags-api-register/internal/ids"
 	"github.com/felipebaptista-br/hb-tags-api-register/internal/store"
 )
@@ -36,7 +37,7 @@ func (a *api) createTags(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	created, err := a.store.InsertGeneratedTags(r.Context(), quantity, batch, ids.Generate)
+	created, err := a.store.InsertGeneratedTags(r.Context(), quantity, batch, ids.Generate, newAccessCode, auth.HashSecret)
 	if err != nil {
 		if errors.Is(err, store.ErrIDGenerationFailed) {
 			a.logger.Error("create_tags", "request_id", requestIDFrom(r.Context()), "err", err)
@@ -51,14 +52,59 @@ func (a *api) createTags(w http.ResponseWriter, r *http.Request) {
 	tags := make([]createdTagJSON, 0, len(created))
 	for _, tag := range created {
 		tags = append(tags, createdTagJSON{
-			ID:     tag.ID,
-			Status: tag.Status,
-			URL:    a.tagURL(tag.ID),
+			ID:         tag.ID,
+			Status:     tag.Status,
+			URL:        a.tagURL(tag.ID),
+			AccessCode: tag.AccessCode,
 		})
 	}
 	writeJSON(w, http.StatusCreated, createTagsResponse{
 		Count: len(tags),
 		Batch: batch,
+		Tags:  tags,
+	})
+}
+
+func (a *api) adminAccessCodes(w http.ResponseWriter, r *http.Request) {
+	if !authorized(r, a.cfg.AdminAPIKey) {
+		writeError(w, http.StatusUnauthorized, "unauthorized")
+		return
+	}
+	if r.Method != http.MethodPost {
+		writeError(w, http.StatusMethodNotAllowed, "method_not_allowed")
+		return
+	}
+	var req struct {
+		Batch *string `json:"batch"`
+	}
+	if r.ContentLength != 0 {
+		if !decodeJSONBody(w, r, &req) {
+			writeError(w, http.StatusBadRequest, "invalid_body")
+			return
+		}
+	}
+	if req.Batch != nil && (len(*req.Batch) < 1 || len(*req.Batch) > 50) {
+		writeError(w, http.StatusBadRequest, "invalid_body")
+		return
+	}
+	assigned, err := a.store.AssignAccessCodes(r.Context(), req.Batch, newAccessCode, auth.HashSecret)
+	if err != nil {
+		a.logger.Error("access_codes", "request_id", requestIDFrom(r.Context()), "err", err)
+		writeError(w, http.StatusInternalServerError, "internal")
+		return
+	}
+	tags := make([]createdTagJSON, 0, len(assigned))
+	for _, tag := range assigned {
+		tags = append(tags, createdTagJSON{
+			ID:         tag.ID,
+			Status:     tag.Status,
+			URL:        a.tagURL(tag.ID),
+			AccessCode: tag.AccessCode,
+		})
+	}
+	writeJSON(w, http.StatusOK, createTagsResponse{
+		Count: len(tags),
+		Batch: req.Batch,
 		Tags:  tags,
 	})
 }
@@ -95,9 +141,10 @@ type createTagsResponse struct {
 }
 
 type createdTagJSON struct {
-	ID     string `json:"id"`
-	Status string `json:"status"`
-	URL    string `json:"url"`
+	ID         string `json:"id"`
+	Status     string `json:"status"`
+	URL        string `json:"url"`
+	AccessCode string `json:"access_code,omitempty"`
 }
 
 func (a *api) listTags(w http.ResponseWriter, r *http.Request) {

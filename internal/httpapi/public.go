@@ -38,8 +38,10 @@ func actionForStatus(status string) string {
 		return "activate"
 	case "ACTIVATED":
 		return "informations"
-	case "LOST", "SUSPENDED":
+	case "LOST":
 		return "lost"
+	case "SUSPENDED":
+		return "suspended"
 	default:
 		return "not_found"
 	}

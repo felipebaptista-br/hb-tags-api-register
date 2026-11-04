@@ -16,8 +16,15 @@ Rotas, modelo, erros e visibilidade do perfil: [docs/API.md](docs/API.md).
 | `APP_URL` | Origem da URL impressa no QR (`APP_URL/{id}`), sem barra no final. Em produção: `https://hbtags.com.br` |
 | `FRONTEND_ORIGIN` | Única origem liberada no CORS das rotas públicas |
 | `PORT` | Porta HTTP |
+| `JWT_SECRET` | Segredo HS256 do JWT (mín. 32 caracteres) |
+| `EMAILJS_SERVICE_ID` | Service ID do EmailJS (ex. Gmail) |
+| `EMAILJS_TEMPLATE_ID` | Template ID (params `name`, `email`, `message`; To Email = `{{email}}`) |
+| `EMAILJS_PUBLIC_KEY` | Public Key da conta EmailJS |
+| `EMAILJS_PRIVATE_KEY` | Private Key (accessToken) para envio server-side |
 
-Veja `.env.example`.
+No painel EmailJS: Account → Security → ative **Allow EmailJS API for non-browser applications**. No template, **To Email** = `{{email}}`.
+
+Veja `.env.example`. Custos de e-mail: [docs/EMAIL_COSTS.md](docs/EMAIL_COSTS.md).
 
 ## Comandos
 

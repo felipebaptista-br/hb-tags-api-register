@@ -1,0 +1,9 @@
+{
+  "name": "hb-tags-seed-demo",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "bcryptjs": "^3.0.2",
+    "pg": "^8.16.0"
+  }
+}

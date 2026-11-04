@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/felipebaptista-br/hb-tags-api-register/internal/auth"
 	"github.com/felipebaptista-br/hb-tags-api-register/internal/ids"
 	"github.com/felipebaptista-br/hb-tags-api-register/internal/store"
 	"github.com/skip2/go-qrcode"
@@ -42,7 +43,7 @@ func (a *api) createTagQRs(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "invalid_body")
 		return
 	}
-	created, err := a.store.InsertGeneratedTags(r.Context(), quantity, batch, ids.Generate)
+	created, err := a.store.InsertGeneratedTags(r.Context(), quantity, batch, ids.Generate, newAccessCode, auth.HashSecret)
 	if err != nil {
 		a.logger.Error("create_tag_qrs", "request_id", requestIDFrom(r.Context()), "err", err)
 		if errors.Is(err, store.ErrIDGenerationFailed) {

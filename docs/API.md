@@ -2,7 +2,7 @@
 
 Guia das rotas, do modelo e das regras desta API. Para subir o projeto, migrar e rodar os testes, use o [README](../README.md).
 
-A API gera tags, devolve os QR Codes em JPG, diz qual é o próximo passo de um QR e, se a pulseira estiver ativada, devolve só os campos públicos do perfil. Não cadastra usuário, não ativa tag, não faz login, checkout nem notificação.
+A API gera tags, devolve os QR Codes em JPG, autentica o responsável (cadastro, e-mail, login), ativa e gerencia pulseiras do dono, e devolve o perfil público de uma pulseira ativada. Checkout e o frontend em si não estão aqui.
 
 A URL impressa no QR é `APP_URL/{id}`. Em produção isso é `https://hbtags.com.br/{id}`. Essa página não é servida aqui. Quem lê o QR chama esta API a partir dela.
 
@@ -75,10 +75,15 @@ Não há detalhe interno (SQL, stack, corpo do perfil).
 
 | Código | HTTP | Quando |
 | --- | --- | --- |
-| `unauthorized` | 401 | `x-api-key` ausente ou diferente de `ADMIN_API_KEY` |
-| `invalid_body` | 400 | JSON inválido, `quantity` fora de 1 a 1000, ou `batch` vazio ou maior que 50 caracteres |
+| `unauthorized` | 401 | `x-api-key` inválida, JWT ausente/inválido, login ou senha atual errados |
+| `invalid_code` | 401 | código de e-mail inválido ou expirado |
+| `invalid_access_code` | 401 | código de acesso da pulseira não confere |
+| `invalid_body` | 400 | JSON inválido, campos fora da regra, `quantity`/`batch` inválidos |
 | `invalid_query` | 400 | `limit`, `offset`, `batch` ou `format` inválidos na listagem |
-| `not_found` | 404 | rota desconhecida, ou tag pública que não está `ACTIVATED` |
+| `email_taken` | 409 | e-mail já cadastrado |
+| `conflict` | 409 | estado da tag não permite a operação (já ativada, não é dono, etc.) |
+| `access_code_missing` | 409 | tag `GENERATED` sem `pin_hash` (usar admin access-codes) |
+| `not_found` | 404 | rota desconhecida, tag do dono inexistente, ou pública que não está `ACTIVATED` |
 | `method_not_allowed` | 405 | método HTTP que a rota não aceita |
 | `rate_limited` | 429 | mais requisições do que o limite do IP |
 | `timeout` | 503 | a requisição passou de 10s. Em `/api/admin/tags/qrs`, o prazo é 3 minutos |
@@ -90,7 +95,9 @@ Toda resposta leva `X-Request-ID`. Se o cliente enviar um id com até 128 caract
 
 O limite é 5 requisições por segundo por IP, com rajada de 20. Vale para todas as rotas exceto `GET /healthz`. O IP é o primeiro valor de `X-Forwarded-For` ou, se o header não vier, o endereço da conexão. Excesso: `429 {"error":"rate_limited"}`.
 
-CORS só em `GET /api/tags/{id}/resolve`, `GET /api/public/tags/{id}` e `GET /api/categories`. `Access-Control-Allow-Origin` é exatamente `FRONTEND_ORIGIN`. Métodos liberados: `GET` e `OPTIONS`. Headers: `Content-Type` e `X-Request-ID`. `OPTIONS` responde `204` sem corpo. As rotas de admin não têm CORS.
+CORS em rotas públicas de leitura (`resolve`, `public/tags`, `categories`) e nas rotas `/api/auth` e `/api/me` (GET, POST, PATCH). `Access-Control-Allow-Origin` é exatamente `FRONTEND_ORIGIN`. Headers: `Content-Type`, `X-Request-ID`, `Authorization`. `OPTIONS` responde `204`. Admin não tem CORS.
+
+Sessão do responsável: JWT HS256 no header `Authorization: Bearer`. Validade 7 dias. E-mails de código saem pelo EmailJS (`EMAILJS_SERVICE_ID`, `EMAILJS_TEMPLATE_ID`, `EMAILJS_PUBLIC_KEY`, `EMAILJS_PRIVATE_KEY`). Sem as quatro vars, a API só registra o código no log. Códigos de e-mail expiram em 15 minutos.
 
 ## Rotas
 
@@ -119,13 +126,18 @@ Corpo JSON, no máximo 4 KB:
     {
       "id": "23456789AB",
       "status": "GENERATED",
-      "url": "https://hbtags.com.br/23456789AB"
+      "url": "https://hbtags.com.br/23456789AB",
+      "access_code": "A3K7MNPQ"
     }
   ]
 }
 ```
 
-`url` é `APP_URL` + `/` + `id`. O `id` sai do alfabeto acima, sem viés de módulo. A inserção repete até completar a quantidade, no máximo 5 vezes, ignorando colisão de chave. Se não completar: `500 {"error":"id_generation_failed"}`.
+`url` é `APP_URL` + `/` + `id`. O `id` sai do alfabeto acima. Cada tag nasce com um `access_code` de 8 caracteres (mesmo alfabeto), gravado só como `pin_hash`. O plaintext sai nesta resposta e não volta depois. A inserção repete até completar a quantidade, no máximo 5 vezes. Se não completar: `500 {"error":"id_generation_failed"}`.
+
+### POST /api/admin/tags/access-codes
+
+Gera `access_code` para tags `GENERATED` sem `pin_hash` (lotes antigos). Mesma autenticação admin. Corpo opcional `{"batch":"lote-2026-10"}`. `200` com o mesmo formato de tags + `access_code`.
 
 ### GET /api/admin/tags
 
@@ -188,6 +200,46 @@ Exporta o ZIP das tags ainda `GENERATED`, para envio ao fornecedor. `ACTIVATED`,
 
 Query inválida: `400 {"error":"invalid_query"}`. Página sem tags: `200` com um ZIP sem entradas.
 
+### POST /api/auth/register
+
+Cria conta. Corpo: `name` (1–120), `email`, `password` (8–72), `consent: true`, `phone` opcional E.164. Envia código por e-mail. `201 {"id","email"}`. Sem JWT até verificar. `409 email_taken`.
+
+### POST /api/auth/verify-email
+
+Corpo: `email`, `code` (6 dígitos). `200 {"token":"..."}`.
+
+### POST /api/auth/login
+
+Corpo: `email`, `password`. Exige e-mail verificado. `200 {"token":"..."}`.
+
+### POST /api/auth/password/change-request
+
+Bearer. Envia código de troca de senha. `204`.
+
+### POST /api/auth/password/change
+
+Bearer. Corpo: `code`, `current_password`, `new_password`. `204`.
+
+### GET /api/me/tags
+
+Bearer. Lista pulseiras do dono (`id`, `status`, `batch`, `url`, `category`, `profile`, `activated_at`).
+
+### POST /api/me/tags/{id}/activate
+
+Bearer. Só `GENERATED`. Corpo: `access_code`, `category_slug`, `profile_data` (objeto JSON). `200 {"id","status":"ACTIVATED"}`.
+
+### GET /api/me/tags/{id}
+
+Bearer. Detalhe do dono, perfil completo.
+
+### PATCH /api/me/tags/{id}
+
+Bearer. Só `ACTIVATED` do dono. Corpo com `category_slug` e/ou `profile_data`. `200` com a tag atualizada.
+
+### POST /api/me/tags/{id}/suspend
+
+Bearer. `ACTIVATED` → `SUSPENDED`, irreversível. `200 {"id","status":"SUSPENDED"}`.
+
 ### GET /api/tags/{id}/resolve
 
 Sem autenticação. Diz só o próximo passo. Não devolve perfil, dono nem pin. Sempre `200`, inclusive quando o id não existe, e `Cache-Control: no-store`.
@@ -196,7 +248,8 @@ Sem autenticação. Diz só o próximo passo. Não devolve perfil, dono nem pin.
 | --- | --- |
 | `GENERATED` | `{"action":"activate"}` |
 | `ACTIVATED` | `{"action":"informations"}` |
-| `LOST` ou `SUSPENDED` | `{"action":"lost"}` |
+| `LOST` | `{"action":"lost"}` |
+| `SUSPENDED` | `{"action":"suspended"}` |
 | id inexistente ou fora do formato | `{"action":"not_found"}` |
 
 Id malformado e id inexistente usam o mesmo status e o mesmo corpo. O malformado nem consulta o banco.
@@ -299,7 +352,14 @@ A API não sobe se faltar uma destas variáveis, ou se o valor for inválido.
 | `APP_URL` | origem da URL do QR (`APP_URL/{id}`), absoluta, `http` ou `https`, sem barra no final |
 | `FRONTEND_ORIGIN` | única origem do CORS, sem path |
 | `PORT` | porta HTTP, de 1 a 65535 |
+| `JWT_SECRET` | segredo HS256 do JWT, mínimo 32 bytes |
+| `EMAILJS_SERVICE_ID` | service ID EmailJS |
+| `EMAILJS_TEMPLATE_ID` | template ID (params `name`, `email`, `message`; To Email = `{{email}}`) |
+| `EMAILJS_PUBLIC_KEY` | public key EmailJS |
+| `EMAILJS_PRIVATE_KEY` | private key (accessToken) server-side |
 
 `TEST_DATABASE_URL` não é necessária para a API. Os testes que gravam no banco a leem e são ignorados se ela não existir.
+
+Custos e alternativas de e-mail: [EMAIL_COSTS.md](EMAIL_COSTS.md).
 
 Ordem no banco: `make migrate-up`, depois `make seed`. A API não migra sozinha. Os comandos estão no [README](../README.md).

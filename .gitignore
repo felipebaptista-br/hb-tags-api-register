@@ -3,3 +3,4 @@ bin/
 *.exe
 .tmp/
 .gocache/
+scripts/seed_demo/node_modules/

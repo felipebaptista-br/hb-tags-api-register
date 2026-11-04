@@ -25,7 +25,7 @@ func TestResolve(t *testing.T) {
 
 	var userID, categoryID string
 	if err := pool.QueryRow(ctx, `
-		INSERT INTO "user" (name, email) VALUES ('Ana', 'ana@example.com') RETURNING id::text
+		INSERT INTO "user" (name, email, password_hash) VALUES ('Ana', 'ana@example.com', '!') RETURNING id::text
 	`).Scan(&userID); err != nil {
 		t.Fatal(err)
 	}
@@ -52,7 +52,7 @@ func TestResolve(t *testing.T) {
 		{name: "generated", id: "23456789AB", action: "activate"},
 		{name: "activated", id: "23456789AC", action: "informations"},
 		{name: "lost", id: "23456789AD", action: "lost"},
-		{name: "suspended", id: "23456789AE", action: "lost"},
+		{name: "suspended", id: "23456789AE", action: "suspended"},
 		{name: "missing", id: "23456789AF", action: "not_found"},
 		{name: "malformed", id: "0000000000", action: "not_found"},
 	}
