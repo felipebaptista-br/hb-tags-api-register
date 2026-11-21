@@ -13,7 +13,7 @@ Preços abaixo são públicos, em USD, e mudam. Confira o site do provedor antes
 
 Para MVP com poucos cadastros/dia o free costuma bastar. O envio sai pela conta Gmail conectada ao service (`service_x17vyt8`).
 
-Template esperado: variáveis `name`, `email` (destinatário; To Email = `{{email}}`) e `message` (texto com o código). No backend, `EMAILJS_PRIVATE_KEY` é enviada como `accessToken`.
+Template esperado: To Email = `{{email}}`, Subject = `{{subject}}`. Variáveis `name`, `email`, `subject`, `code` (6 dígitos) e `message`. O HTML para colar no painel está em [emailjs-template.html](emailjs-template.html). No backend, `EMAILJS_PRIVATE_KEY` é enviada como `accessToken`.
 
 ## Alternativas (se escalar)
 

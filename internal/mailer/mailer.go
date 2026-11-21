@@ -106,6 +106,8 @@ func (e *EmailJS) SendCode(ctx context.Context, to, purpose, code string) error 
 		TemplateParams: map[string]any{
 			"name":    "HB Tags",
 			"email":   to,
+			"subject": codeSubject(purpose),
+			"code":    code,
 			"message": codeMessage(purpose, code),
 		},
 	})
@@ -131,6 +133,15 @@ func (e *EmailJS) SendCode(ctx context.Context, to, purpose, code string) error 
 		return fmt.Errorf("emailjs status %d: %s", res.StatusCode, msg)
 	}
 	return nil
+}
+
+func codeSubject(purpose string) string {
+	switch purpose {
+	case "password_change":
+		return "Altere sua senha"
+	default:
+		return "Confirme seu e-mail"
+	}
 }
 
 func codeMessage(purpose, code string) string {

@@ -546,7 +546,7 @@ A API não sobe se faltar uma destas variáveis, ou se o valor for inválido.
 | `PORT` | porta HTTP, de 1 a 65535 |
 | `JWT_SECRET` | segredo HS256 do JWT, mínimo 32 bytes |
 | `EMAILJS_SERVICE_ID` | service ID EmailJS |
-| `EMAILJS_TEMPLATE_ID` | template ID (params `name`, `email`, `message`; To Email = `{{email}}`) |
+| `EMAILJS_TEMPLATE_ID` | template ID (params `name`, `email`, `subject`, `code`, `message`; To Email = `{{email}}`, Subject = `{{subject}}`) |
 | `EMAILJS_PUBLIC_KEY` | public key EmailJS |
 | `EMAILJS_PRIVATE_KEY` | private key (accessToken) server-side |
 

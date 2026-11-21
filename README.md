@@ -18,11 +18,11 @@ Rotas, modelo, erros e visibilidade do perfil: [docs/API.md](docs/API.md).
 | `PORT` | Porta HTTP |
 | `JWT_SECRET` | Segredo HS256 do JWT (mín. 32 caracteres) |
 | `EMAILJS_SERVICE_ID` | Service ID do EmailJS (ex. Gmail) |
-| `EMAILJS_TEMPLATE_ID` | Template ID (params `name`, `email`, `message`; To Email = `{{email}}`) |
+| `EMAILJS_TEMPLATE_ID` | Template ID (params `name`, `email`, `subject`, `code`, `message`; To Email = `{{email}}`, Subject = `{{subject}}`) |
 | `EMAILJS_PUBLIC_KEY` | Public Key da conta EmailJS |
 | `EMAILJS_PRIVATE_KEY` | Private Key (accessToken) para envio server-side |
 
-No painel EmailJS: Account → Security → ative **Allow EmailJS API for non-browser applications**. No template, **To Email** = `{{email}}`.
+No painel EmailJS: Account → Security → ative **Allow EmailJS API for non-browser applications**. No template, **To Email** = `{{email}}` e **Subject** = `{{subject}}`. O HTML está em [docs/emailjs-template.html](docs/emailjs-template.html).
 
 Veja `.env.example`. Custos de e-mail: [docs/EMAIL_COSTS.md](docs/EMAIL_COSTS.md).
 
