@@ -7,7 +7,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/felipebaptista-br/hb-tags-api-register/internal/auth"
 	"github.com/felipebaptista-br/hb-tags-api-register/internal/ids"
 	"github.com/felipebaptista-br/hb-tags-api-register/internal/store"
 )
@@ -60,17 +59,15 @@ func (a *api) meTagActivate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var req struct {
-		AccessCode   string          `json:"access_code"`
 		CategorySlug string          `json:"category_slug"`
 		ProfileData  json.RawMessage `json:"profile_data"`
 	}
-	if !decodeJSONBody(w, r, &req) {
+	if !decodeJSONBodyLimit(w, r, &req, maxMeBody) {
 		writeError(w, http.StatusBadRequest, "invalid_body")
 		return
 	}
-	accessCode := strings.TrimSpace(req.AccessCode)
 	slug := strings.TrimSpace(req.CategorySlug)
-	if accessCode == "" || slug == "" || len(req.ProfileData) == 0 || !json.Valid(req.ProfileData) {
+	if slug == "" || len(req.ProfileData) == 0 || !json.Valid(req.ProfileData) {
 		writeError(w, http.StatusBadRequest, "invalid_body")
 		return
 	}
@@ -87,14 +84,6 @@ func (a *api) meTagActivate(w http.ResponseWriter, r *http.Request) {
 	}
 	if !found || tag.Status != "GENERATED" {
 		writeError(w, http.StatusConflict, "conflict")
-		return
-	}
-	if tag.PinHash == nil || *tag.PinHash == "" {
-		writeError(w, http.StatusConflict, "access_code_missing")
-		return
-	}
-	if !auth.CheckSecret(*tag.PinHash, accessCode) {
-		writeError(w, http.StatusUnauthorized, "invalid_access_code")
 		return
 	}
 	category, found, err := a.store.CategoryBySlug(r.Context(), slug)
@@ -184,7 +173,7 @@ func (a *api) patchMyTag(w http.ResponseWriter, r *http.Request, userID, id stri
 		CategorySlug *string          `json:"category_slug"`
 		ProfileData  *json.RawMessage `json:"profile_data"`
 	}
-	if !decodeJSONBody(w, r, &req) {
+	if !decodeJSONBodyLimit(w, r, &req, maxMeBody) {
 		writeError(w, http.StatusBadRequest, "invalid_body")
 		return
 	}

@@ -50,9 +50,19 @@ func ensureSchema() error {
 		)`); err != nil {
 		return err
 	}
-	return applyMigrationIfMissing(ctx, pool, filepath.Join(root, "000002_auth.up.sql"), `
+	if err := applyMigrationIfMissing(ctx, pool, filepath.Join(root, "000002_auth.up.sql"), `
 		SELECT EXISTS (
 			SELECT 1 FROM information_schema.tables WHERE table_schema = 'public' AND table_name = 'email_challenge'
+		)`); err != nil {
+		return err
+	}
+	return applyMigrationIfMissing(ctx, pool, filepath.Join(root, "000003_password_reset.up.sql"), `
+		SELECT EXISTS (
+			SELECT 1
+			FROM pg_constraint
+			WHERE conrelid = 'email_challenge'::regclass
+			  AND contype = 'c'
+			  AND pg_get_constraintdef(oid) LIKE '%password_reset%'
 		)`)
 }
 
@@ -88,12 +98,12 @@ func testHandler(st *store.Store) http.Handler {
 func testHandlerMail(st *store.Store, m mailer.Mailer) http.Handler {
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
 	cfg := config.Config{
-		DatabaseURL:    "postgres://test",
-		AdminAPIKey:    "test-admin-key",
-		AppURL:         "https://app.example",
-		FrontendOrigin: "https://front.example",
-		Port:           "8080",
-		JWTSecret:      "0123456789abcdef0123456789abcdef",
+		DatabaseURL:       "postgres://test",
+		AdminAPIKey:       "test-admin-key",
+		AppURL:            "https://app.example",
+		FrontendOrigin:    "https://front.example",
+		Port:              "8080",
+		JWTSecret:         "0123456789abcdef0123456789abcdef",
 		EmailJSServiceID:  "service_test",
 		EmailJSTemplateID: "template_test",
 		EmailJSPublicKey:  "public_test",

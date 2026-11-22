@@ -59,7 +59,6 @@ func TestAuthActivateSuspend(t *testing.T) {
 		t.Fatal(err)
 	}
 	tagID := tags.Tags[0].ID
-	access := tags.Tags[0].AccessCode
 
 	if _, err := pool.Exec(context.Background(), `
 		INSERT INTO category (slug, name, fields_schema)
@@ -69,7 +68,6 @@ func TestAuthActivateSuspend(t *testing.T) {
 	}
 
 	activate := performAuth(handler, http.MethodPost, "/api/me/tags/"+tagID+"/activate", `{
-		"access_code":"`+access+`",
 		"category_slug":"pet",
 		"profile_data":{"identity":{"display_name":"Rex"}}
 	}`, "", tokenBody.Token)
@@ -98,5 +96,86 @@ func TestAuthActivateSuspend(t *testing.T) {
 	_ = json.Unmarshal(resolve.Body.Bytes(), &payload)
 	if payload["action"] != "suspended" {
 		t.Fatalf("resolve after suspend = %#v", payload)
+	}
+}
+
+func TestPasswordReset(t *testing.T) {
+	pool := openTestPool(t)
+	stub := &mailer.Stub{}
+	handler := testHandlerMail(store.New(pool), stub)
+
+	reg := perform(handler, http.MethodPost, "/api/auth/register", `{
+		"name":"Ana","email":"ana-reset@example.com","password":"senha-forte","consent":true
+	}`, "")
+	if reg.Code != http.StatusCreated {
+		t.Fatalf("register %d %s", reg.Code, reg.Body.String())
+	}
+	verifyMsg, ok := stub.Last()
+	if !ok {
+		t.Fatal("missing verify code")
+	}
+	verify := perform(handler, http.MethodPost, "/api/auth/verify-email", `{
+		"email":"ana-reset@example.com","code":"`+verifyMsg.Code+`"
+	}`, "")
+	if verify.Code != http.StatusOK {
+		t.Fatalf("verify %d %s", verify.Code, verify.Body.String())
+	}
+
+	unknown := perform(handler, http.MethodPost, "/api/auth/password/forgot", `{
+		"email":"ninguem@example.com"
+	}`, "")
+	if unknown.Code != http.StatusNoContent {
+		t.Fatalf("unknown forgot %d %s", unknown.Code, unknown.Body.String())
+	}
+	if last, ok := stub.Last(); !ok || last.Purpose != "email_verify" || last.Code != verifyMsg.Code {
+		t.Fatalf("unknown forgot sent mail %#v", last)
+	}
+
+	forgot := perform(handler, http.MethodPost, "/api/auth/password/forgot", `{
+		"email":"ana-reset@example.com"
+	}`, "")
+	if forgot.Code != http.StatusNoContent {
+		t.Fatalf("forgot %d %s", forgot.Code, forgot.Body.String())
+	}
+	resetMsg, ok := stub.Last()
+	if !ok || resetMsg.Purpose != "password_reset" || len(resetMsg.Code) != 6 {
+		t.Fatalf("reset mail %#v", resetMsg)
+	}
+
+	badCode := "000000"
+	if resetMsg.Code == badCode {
+		badCode = "111111"
+	}
+	bad := perform(handler, http.MethodPost, "/api/auth/password/reset", `{
+		"email":"ana-reset@example.com","code":"`+badCode+`","new_password":"senha-nova"
+	}`, "")
+	if bad.Code != http.StatusUnauthorized {
+		t.Fatalf("bad reset %d %s", bad.Code, bad.Body.String())
+	}
+
+	reset := perform(handler, http.MethodPost, "/api/auth/password/reset", `{
+		"email":"ana-reset@example.com","code":"`+resetMsg.Code+`","new_password":"senha-nova"
+	}`, "")
+	if reset.Code != http.StatusOK {
+		t.Fatalf("reset %d %s", reset.Code, reset.Body.String())
+	}
+	var tokenBody struct {
+		Token string `json:"token"`
+	}
+	if err := json.Unmarshal(reset.Body.Bytes(), &tokenBody); err != nil || tokenBody.Token == "" {
+		t.Fatal(err)
+	}
+
+	oldLogin := perform(handler, http.MethodPost, "/api/auth/login", `{
+		"email":"ana-reset@example.com","password":"senha-forte"
+	}`, "")
+	if oldLogin.Code != http.StatusUnauthorized {
+		t.Fatalf("old login %d", oldLogin.Code)
+	}
+	newLogin := perform(handler, http.MethodPost, "/api/auth/login", `{
+		"email":"ana-reset@example.com","password":"senha-nova"
+	}`, "")
+	if newLogin.Code != http.StatusOK {
+		t.Fatalf("new login %d %s", newLogin.Code, newLogin.Body.String())
 	}
 }

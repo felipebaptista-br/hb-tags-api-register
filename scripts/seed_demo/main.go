@@ -19,9 +19,9 @@ import (
 )
 
 const (
-	batchName   = "demo-cliente"
-	appBase     = "http://localhost:3000"
-	apiBase     = "http://localhost:8080"
+	batchName     = "demo-cliente"
+	appBase       = "http://localhost:3000"
+	apiBase       = "http://localhost:8080"
 	verifiedEmail = "cliente.demo@hbtags.demo"
 	verifiedPass  = "DemoCliente@2026"
 	verifiedName  = "Maria Demo"
@@ -133,7 +133,7 @@ func run() error {
 
 	// tags[0] stays GENERATED (scan → activate)
 	// tags[1] ACTIVATED elderly public profile
-	if err := activateTag(token, tags[1].ID, tags[1].AccessCode, "elderly", map[string]any{
+	if err := activateTag(token, tags[1].ID, "elderly", map[string]any{
 		"identity": map[string]any{"display_name": "Dona Ana", "age_range": "70-79"},
 		"health":   map[string]any{"allergies": []string{"Dipirona"}},
 		"contacts": []map[string]any{{"name": "Maria Demo", "phone": "+5511999990001"}},
@@ -142,7 +142,7 @@ func run() error {
 	}
 
 	// tags[2] ACTIVATED then SUSPENDED
-	if err := activateTag(token, tags[2].ID, tags[2].AccessCode, "pet", map[string]any{
+	if err := activateTag(token, tags[2].ID, "pet", map[string]any{
 		"identity": map[string]any{"display_name": "Rex"},
 		"contacts": []map[string]any{{"name": "Maria Demo", "phone": "+5511999990001"}},
 		"extra":    map[string]any{"notes": "Demo suspensa"},
@@ -154,7 +154,7 @@ func run() error {
 	}
 
 	// tags[3] ACTIVATED then LOST via SQL
-	if err := activateTag(token, tags[3].ID, tags[3].AccessCode, "neurodivergent", map[string]any{
+	if err := activateTag(token, tags[3].ID, "neurodivergent", map[string]any{
 		"identity":     map[string]any{"display_name": "Pedro"},
 		"contacts":     []map[string]any{{"name": "Maria Demo", "phone": "+5511999990001"}},
 		"instructions": map[string]any{"how_to_help": "Falar com calma"},
@@ -226,9 +226,8 @@ func login(email, password string) (string, error) {
 	return payload.Token, nil
 }
 
-func activateTag(token, id, accessCode, category string, profile map[string]any) error {
+func activateTag(token, id, category string, profile map[string]any) error {
 	body, _ := json.Marshal(map[string]any{
-		"access_code":   accessCode,
 		"category_slug": category,
 		"profile_data":  profile,
 	})

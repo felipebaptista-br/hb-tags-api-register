@@ -16,6 +16,7 @@ import (
 
 const (
 	maxAuthBody       = 4096
+	maxMeBody         = 65536
 	emailCodeTTL      = 15 * time.Minute
 	minPasswordLength = 8
 	maxPasswordLength = 72
@@ -206,6 +207,101 @@ func (a *api) login(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]string{"token": token})
 }
 
+func (a *api) passwordForgot(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		methodNotAllowed(w)
+		return
+	}
+	var req struct {
+		Email string `json:"email"`
+	}
+	if !decodeJSONBody(w, r, &req) {
+		writeError(w, http.StatusBadRequest, "invalid_body")
+		return
+	}
+	email := strings.ToLower(strings.TrimSpace(req.Email))
+	if !emailPattern.MatchString(email) || len(email) > 254 {
+		writeError(w, http.StatusBadRequest, "invalid_body")
+		return
+	}
+	user, found, err := a.store.UserByEmail(r.Context(), email)
+	if err != nil {
+		a.logger.Error("password_forgot", "request_id", requestIDFrom(r.Context()), "err", err)
+		writeError(w, http.StatusInternalServerError, "internal")
+		return
+	}
+	if !found || user.EmailVerifiedAt == nil {
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
+	if err := a.sendChallenge(r, user.ID, user.Email, "password_reset"); err != nil {
+		a.logger.Error("password_forgot_mail", "request_id", requestIDFrom(r.Context()), "err", err)
+		writeError(w, http.StatusInternalServerError, "internal")
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (a *api) passwordReset(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		methodNotAllowed(w)
+		return
+	}
+	var req struct {
+		Email       string `json:"email"`
+		Code        string `json:"code"`
+		NewPassword string `json:"new_password"`
+	}
+	if !decodeJSONBody(w, r, &req) {
+		writeError(w, http.StatusBadRequest, "invalid_body")
+		return
+	}
+	email := strings.ToLower(strings.TrimSpace(req.Email))
+	code := strings.TrimSpace(req.Code)
+	if !emailPattern.MatchString(email) || len(code) != 6 || !validPassword(req.NewPassword) {
+		writeError(w, http.StatusBadRequest, "invalid_body")
+		return
+	}
+	user, found, err := a.store.UserByEmail(r.Context(), email)
+	if err != nil {
+		a.logger.Error("password_reset", "request_id", requestIDFrom(r.Context()), "err", err)
+		writeError(w, http.StatusInternalServerError, "internal")
+		return
+	}
+	if !found || user.EmailVerifiedAt == nil {
+		writeError(w, http.StatusUnauthorized, "invalid_code")
+		return
+	}
+	now := time.Now().UTC()
+	if err := a.store.ConsumeEmailChallenge(r.Context(), user.ID, "password_reset", code, auth.CheckSecret, now); err != nil {
+		if errors.Is(err, store.ErrNotFound) {
+			writeError(w, http.StatusUnauthorized, "invalid_code")
+			return
+		}
+		a.logger.Error("password_reset", "request_id", requestIDFrom(r.Context()), "err", err)
+		writeError(w, http.StatusInternalServerError, "internal")
+		return
+	}
+	hash, err := auth.HashPassword(req.NewPassword)
+	if err != nil {
+		a.logger.Error("password_reset_hash", "request_id", requestIDFrom(r.Context()), "err", err)
+		writeError(w, http.StatusInternalServerError, "internal")
+		return
+	}
+	if err := a.store.UpdatePasswordHash(r.Context(), user.ID, hash); err != nil {
+		a.logger.Error("password_reset", "request_id", requestIDFrom(r.Context()), "err", err)
+		writeError(w, http.StatusInternalServerError, "internal")
+		return
+	}
+	token, err := auth.IssueToken(a.cfg.JWTSecret, user.ID, now)
+	if err != nil {
+		a.logger.Error("password_reset_jwt", "request_id", requestIDFrom(r.Context()), "err", err)
+		writeError(w, http.StatusInternalServerError, "internal")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"token": token})
+}
+
 func (a *api) passwordChangeRequest(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		methodNotAllowed(w)
@@ -322,7 +418,11 @@ func (a *api) requireUser(w http.ResponseWriter, r *http.Request) (string, bool)
 }
 
 func decodeJSONBody(w http.ResponseWriter, r *http.Request, dst any) bool {
-	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxAuthBody))
+	return decodeJSONBodyLimit(w, r, dst, maxAuthBody)
+}
+
+func decodeJSONBodyLimit(w http.ResponseWriter, r *http.Request, dst any, maxBytes int64) bool {
+	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxBytes))
 	if err := dec.Decode(dst); err != nil {
 		return false
 	}

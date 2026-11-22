@@ -77,12 +77,10 @@ Não há detalhe interno (SQL, stack, corpo do perfil).
 | --- | --- | --- |
 | `unauthorized` | 401 | `x-api-key` inválida, JWT ausente/inválido, login ou senha atual errados |
 | `invalid_code` | 401 | código de e-mail inválido ou expirado |
-| `invalid_access_code` | 401 | código de acesso da pulseira não confere |
 | `invalid_body` | 400 | JSON inválido, campos fora da regra, `quantity`/`batch` inválidos |
 | `invalid_query` | 400 | `limit`, `offset`, `batch` ou `format` inválidos na listagem |
 | `email_taken` | 409 | e-mail já cadastrado |
 | `conflict` | 409 | estado da tag não permite a operação (já ativada, não é dono, etc.) |
-| `access_code_missing` | 409 | tag `GENERATED` sem `pin_hash` (usar admin access-codes) |
 | `not_found` | 404 | rota desconhecida, tag do dono inexistente, ou pública que não está `ACTIVATED` |
 | `method_not_allowed` | 405 | método HTTP que a rota não aceita |
 | `rate_limited` | 429 | mais requisições do que o limite do IP |
@@ -113,6 +111,8 @@ E-mails de código saem pelo EmailJS (`EMAILJS_SERVICE_ID`, `EMAILJS_TEMPLATE_ID
 | POST | `/api/auth/register` | nenhuma | Cria a conta e envia o código de e-mail |
 | POST | `/api/auth/verify-email` | nenhuma | Confirma o e-mail e devolve o JWT |
 | POST | `/api/auth/login` | nenhuma | Entra com e-mail e senha |
+| POST | `/api/auth/password/forgot` | nenhuma | Envia o código para redefinir a senha |
+| POST | `/api/auth/password/reset` | nenhuma | Redefine a senha com o código e devolve o JWT |
 | POST | `/api/auth/password/change-request` | Bearer | Envia o código de troca de senha |
 | POST | `/api/auth/password/change` | Bearer | Troca a senha |
 | GET | `/api/me/tags` | Bearer | Lista as pulseiras do dono |
@@ -304,6 +304,44 @@ E-mail fora do formato ou senha vazia: `400 {"error":"invalid_body"}`.
 
 E-mail inexistente, e-mail ainda não verificado ou senha errada: `401 {"error":"unauthorized"}`. A resposta não distingue os três casos.
 
+### POST /api/auth/password/forgot
+
+Pede o código de redefinição (`password_reset`) sem login. Sem autenticação. Só `POST`. Não revela se a conta existe.
+
+Corpo JSON, no máximo 4 KB:
+
+```json
+{"email":"maria@exemplo.com"}
+```
+
+E-mail fora do formato ou com mais de 254 caracteres: `400 {"error":"invalid_body"}`.
+
+`204` sem corpo. Conta inexistente ou ainda sem e-mail confirmado também responde `204` e não envia código. Conta confirmada recebe um código de 6 dígitos, válido por 15 minutos. Um novo pedido do mesmo propósito consome os códigos de redefinição ainda abertos. Falha ao gravar ou ao enviar: `500 {"error":"internal"}`.
+
+### POST /api/auth/password/reset
+
+Grava a senha nova e devolve a sessão. Sem autenticação. Só `POST`. Não pede a senha atual. Consome o código `password_reset`.
+
+Corpo JSON, no máximo 4 KB:
+
+```json
+{
+  "email": "maria@exemplo.com",
+  "code": "123456",
+  "new_password": "senha-nova-longa"
+}
+```
+
+`code` tem 6 caracteres depois do trim. `new_password` segue a mesma faixa do cadastro (8 a 72 caracteres). Fora disso: `400 {"error":"invalid_body"}`.
+
+`200`:
+
+```json
+{"token":"<jwt>"}
+```
+
+E-mail inexistente, e-mail ainda não verificado, código errado ou expirado: `401 {"error":"invalid_code"}`. A resposta não distingue esses casos. A senha antiga deixa de valer. Os JWT já emitidos continuam válidos até expirar.
+
 ### POST /api/auth/password/change-request
 
 Pede o código de troca de senha (`password_change`) para o e-mail da conta do token. Exige Bearer. Só `POST`. Não lê corpo.
@@ -367,7 +405,7 @@ O `id` tem de casar com `^[2-9A-HJKMNP-Z]{10}$`. Fora do formato, inexistente ou
 
 Atualiza categoria e/ou perfil de uma pulseira `ACTIVATED` do dono. Exige Bearer. Só `PATCH`. O `id` fora do formato: `404 {"error":"not_found"}`.
 
-Corpo JSON, no máximo 4 KB. Pelo menos um dos dois campos:
+Corpo JSON, no máximo 64 KB. Pelo menos um dos dois campos:
 
 ```json
 {
@@ -392,13 +430,12 @@ Pulseira de outro dono, inexistente, ou com status diferente de `ACTIVATED`: `40
 
 ### POST /api/me/tags/{id}/activate
 
-Vincula uma pulseira `GENERATED` sem dono à conta do token. Exige Bearer. Só `POST`. O `id` fora do formato: `404 {"error":"not_found"}`.
+Vincula uma pulseira `GENERATED` sem dono à conta do token. Exige Bearer. Só `POST`. O `id` fora do formato: `404 {"error":"not_found"}`. Não pede `access_code`.
 
-Corpo JSON, no máximo 4 KB. Os três campos são obrigatórios:
+Corpo JSON, no máximo 64 KB. Os dois campos são obrigatórios:
 
 ```json
 {
-  "access_code": "A3K7MNPQ",
   "category_slug": "pet",
   "profile_data": {
     "identity": {"display_name": "Rex"}
@@ -406,9 +443,9 @@ Corpo JSON, no máximo 4 KB. Os três campos são obrigatórios:
 }
 ```
 
-`access_code` não pode ser vazio depois do trim. `category_slug` não pode ser vazio e precisa ser uma categoria ativa. `profile_data` tem de ser um objeto JSON. Fora disso: `400 {"error":"invalid_body"}`.
+`category_slug` não pode ser vazio e precisa ser uma categoria ativa. `profile_data` tem de ser um objeto JSON. Corpo acima de 64 KB ou fora da regra: `400 {"error":"invalid_body"}`.
 
-A API confere o código contra o `pin_hash`. Código que não confere: `401 {"error":"invalid_access_code"}`. Tag `GENERATED` sem `pin_hash`: `409 {"error":"access_code_missing"}` (gerar códigos em `POST /api/admin/tags/access-codes`). Id inexistente ou status diferente de `GENERATED`: `409 {"error":"conflict"}`.
+Id inexistente ou status diferente de `GENERATED`: `409 {"error":"conflict"}`.
 
 Efeito: `status` passa a `ACTIVATED`, grava `user_id`, `category_id`, `profile_data` e `activated_at`. O `pin_hash` permanece e não sai na resposta.
 

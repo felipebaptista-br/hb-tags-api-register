@@ -89,6 +89,36 @@
       "metaSortKey": -17
     },
     {
+      "_id": "req_auth_pwd_forgot",
+      "_type": "request",
+      "parentId": "wrk_hbtags",
+      "name": "POST /api/auth/password/forgot",
+      "method": "POST",
+      "url": "{{ _.base_url }}/api/auth/password/forgot",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"email\": \"ana@example.com\"\n}"
+      },
+      "headers": [{"name": "Content-Type", "value": "application/json"}],
+      "authentication": {},
+      "metaSortKey": -16.5
+    },
+    {
+      "_id": "req_auth_pwd_reset",
+      "_type": "request",
+      "parentId": "wrk_hbtags",
+      "name": "POST /api/auth/password/reset",
+      "method": "POST",
+      "url": "{{ _.base_url }}/api/auth/password/reset",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"email\": \"ana@example.com\",\n  \"code\": \"123456\",\n  \"new_password\": \"senha-nova\"\n}"
+      },
+      "headers": [{"name": "Content-Type", "value": "application/json"}],
+      "authentication": {},
+      "metaSortKey": -16.2
+    },
+    {
       "_id": "req_auth_pwd_req",
       "_type": "request",
       "parentId": "wrk_hbtags",
@@ -213,7 +243,7 @@
       "url": "{{ _.base_url }}/api/me/tags/{{ _.tag_id }}/activate",
       "body": {
         "mimeType": "application/json",
-        "text": "{\n  \"access_code\": \"COLE_AQUI\",\n  \"category_slug\": \"pet\",\n  \"profile_data\": {\"identity\": {\"display_name\": \"Rex\"}}\n}"
+        "text": "{\n  \"category_slug\": \"pet\",\n  \"profile_data\": {\"identity\": {\"display_name\": \"Rex\"}}\n}"
       },
       "headers": [
         {"name": "Content-Type", "value": "application/json"},

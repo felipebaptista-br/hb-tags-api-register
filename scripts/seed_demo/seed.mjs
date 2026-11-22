@@ -103,7 +103,7 @@ Gerado automaticamente por \`node scripts/seed_demo/seed.mjs\`. Só para localho
 - Perfil público: ${appBase}/${activated.id}/informations
 - Suspendida: ${appBase}/${suspended.id}/suspended
 - Perdida: ${appBase}/${lost.id}/lost
-- Ativar: ${appBase}/${gen1.id}/activate (código \`${gen1.access_code}\`)
+- Ativar: ${appBase}/${gen1.id}/activate
 
 ## Roteiro sugerido
 
@@ -185,7 +185,6 @@ async function main() {
     await api("POST", `/api/me/tags/${tags[1].id}/activate`, {
       headers: authHeaders,
       body: {
-        access_code: tags[1].access_code,
         category_slug: "elderly",
         profile_data: {
           identity: { display_name: "Dona Ana", age_range: "70-79" },
@@ -198,7 +197,6 @@ async function main() {
     await api("POST", `/api/me/tags/${tags[2].id}/activate`, {
       headers: authHeaders,
       body: {
-        access_code: tags[2].access_code,
         category_slug: "pet",
         profile_data: {
           identity: { display_name: "Rex" },
@@ -214,7 +212,6 @@ async function main() {
     await api("POST", `/api/me/tags/${tags[3].id}/activate`, {
       headers: authHeaders,
       body: {
-        access_code: tags[3].access_code,
         category_slug: "neurodivergent",
         profile_data: {
           identity: { display_name: "Pedro" },

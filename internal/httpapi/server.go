@@ -60,6 +60,8 @@ func (a *api) routes() http.Handler {
 	mux.HandleFunc("/api/auth/register", a.withCORSWrite(a.register))
 	mux.HandleFunc("/api/auth/verify-email", a.withCORSWrite(a.verifyEmail))
 	mux.HandleFunc("/api/auth/login", a.withCORSWrite(a.login))
+	mux.HandleFunc("/api/auth/password/forgot", a.withCORSWrite(a.passwordForgot))
+	mux.HandleFunc("/api/auth/password/reset", a.withCORSWrite(a.passwordReset))
 	mux.HandleFunc("/api/auth/password/change-request", a.withCORSWrite(a.passwordChangeRequest))
 	mux.HandleFunc("/api/auth/password/change", a.withCORSWrite(a.passwordChange))
 

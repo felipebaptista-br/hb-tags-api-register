@@ -137,7 +137,7 @@ func (e *EmailJS) SendCode(ctx context.Context, to, purpose, code string) error 
 
 func codeSubject(purpose string) string {
 	switch purpose {
-	case "password_change":
+	case "password_change", "password_reset":
 		return "Altere sua senha"
 	default:
 		return "Confirme seu e-mail"
@@ -146,7 +146,7 @@ func codeSubject(purpose string) string {
 
 func codeMessage(purpose, code string) string {
 	switch purpose {
-	case "password_change":
+	case "password_change", "password_reset":
 		return "Seu código para alterar a senha é: " + code + ". Ele expira em 15 minutos."
 	default:
 		return "Seu código de confirmação é: " + code + ". Ele expira em 15 minutos."

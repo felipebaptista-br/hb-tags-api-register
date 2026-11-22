@@ -95,7 +95,7 @@ func (s *Store) CategoryBySlug(ctx context.Context, slug string) (Category, bool
 	return c, true, nil
 }
 
-// ActivateTag binds a GENERATED tag to a user. pinHash must already match access code.
+// ActivateTag binds a GENERATED tag to a user.
 func (s *Store) ActivateTag(ctx context.Context, tagID, userID, categoryID string, profile json.RawMessage, at time.Time) error {
 	tag, err := s.pool.Exec(ctx, `
 		UPDATE tag
