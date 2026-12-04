@@ -45,6 +45,10 @@ func (a *api) createTagQRs(w http.ResponseWriter, r *http.Request) {
 	}
 	created, err := a.store.InsertGeneratedTags(r.Context(), quantity, batch, ids.Generate, newAccessCode, auth.HashSecret)
 	if err != nil {
+		if errors.Is(err, store.ErrConflict) {
+			writeError(w, http.StatusConflict, "conflict")
+			return
+		}
 		a.logger.Error("create_tag_qrs", "request_id", requestIDFrom(r.Context()), "err", err)
 		if errors.Is(err, store.ErrIDGenerationFailed) {
 			writeError(w, http.StatusInternalServerError, "id_generation_failed")

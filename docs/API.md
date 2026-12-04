@@ -80,7 +80,7 @@ Não há detalhe interno (SQL, stack, corpo do perfil).
 | `invalid_body` | 400 | JSON inválido, campos fora da regra, `quantity`/`batch` inválidos |
 | `invalid_query` | 400 | `limit`, `offset`, `batch` ou `format` inválidos na listagem |
 | `email_taken` | 409 | e-mail já cadastrado |
-| `conflict` | 409 | estado da tag não permite a operação (já ativada, não é dono, etc.) |
+| `conflict` | 409 | estado da tag não permite a operação (já ativada, não é dono, etc.) ou `batch` admin já existente |
 | `not_found` | 404 | rota desconhecida, tag do dono inexistente, ou pública que não está `ACTIVATED` |
 | `method_not_allowed` | 405 | método HTTP que a rota não aceita |
 | `rate_limited` | 429 | mais requisições do que o limite do IP |
@@ -138,7 +138,7 @@ Corpo JSON, no máximo 4 KB:
 ```
 
 - `quantity`: inteiro de 1 a 1000. Se o campo não vier, vale 1.
-- `batch`: texto de 1 a 50 caracteres. Se não vier, a resposta traz `"batch": null`.
+- `batch`: texto de 1 a 50 caracteres. Se não vier, a resposta traz `"batch": null`. Reutilizar um nome de lote que já exista em qualquer tag: `409 {"error":"conflict"}`. Sem `batch`, vários POSTs seguidos são permitidos.
 
 `{}` cria uma tag sem lote. Corpo vazio, JSON inválido, quantidade fora da faixa ou lote inválido: `400 {"error":"invalid_body"}`.
 
@@ -159,7 +159,7 @@ Corpo JSON, no máximo 4 KB:
 }
 ```
 
-`url` é `APP_URL` + `/` + `id`. O `id` sai do alfabeto acima. Cada tag nasce com um `access_code` de 8 caracteres (mesmo alfabeto), gravado só como `pin_hash`. O plaintext sai nesta resposta e não volta depois. A inserção repete até completar a quantidade, no máximo 5 vezes. Se não completar: `500 {"error":"id_generation_failed"}`.
+`url` é `APP_URL` + `/` + `id`. O `id` sai do alfabeto acima e é único (`PRIMARY KEY`). Candidatos que já existem no banco são descartados antes do insert; corrida entre requests cai em `ON CONFLICT (id) DO NOTHING` e nova tentativa. Cada tag nasce com um `access_code` de 8 caracteres (mesmo alfabeto), gravado só como `pin_hash`. O plaintext sai nesta resposta e não volta depois. A inserção repete até completar a quantidade, no máximo 5 vezes. Se não completar: `500 {"error":"id_generation_failed"}`. A resposta nunca traz o mesmo `id` duas vezes.
 
 ### POST /api/admin/tags/access-codes
 
@@ -206,7 +206,7 @@ Query inválida: `400 {"error":"invalid_query"}`.
 
 ### POST /api/admin/tags/qrs
 
-Gera tags e devolve um ZIP com um JPG por id. Mesma autenticação do POST de tags. O corpo é o mesmo, com uma diferença: `quantity` ausente vale **1000**, não 1. Continua de 1 a 1000. `batch` continua opcional, de 1 a 50 caracteres. `{}` grava 1000 tags.
+Gera tags e devolve um ZIP com um JPG por id. Mesma autenticação do POST de tags. O corpo é o mesmo, com uma diferença: `quantity` ausente vale **1000**, não 1. Continua de 1 a 1000. `batch` continua opcional, de 1 a 50 caracteres; nome já existente → `409 {"error":"conflict"}`. `{}` grava 1000 tags.
 
 Sucesso é `200` com `Content-Type: application/zip` e `Content-Disposition: attachment`. O arquivo se chama `tags-qrs.zip`, ou `tags-{batch}.zip` quando o lote vem no corpo. Dentro há um `{id}.jpg` por tag. Cada imagem é o QR de `APP_URL/{id}`, 512 px, correção de erro média, JPEG qualidade 95. As linhas ficam `GENERATED`.
 

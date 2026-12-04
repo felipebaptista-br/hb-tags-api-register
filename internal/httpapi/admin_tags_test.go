@@ -1,11 +1,13 @@
 package httpapi
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"strings"
 	"testing"
 
+	"github.com/felipebaptista-br/hb-tags-api-register/internal/auth"
 	"github.com/felipebaptista-br/hb-tags-api-register/internal/ids"
 	"github.com/felipebaptista-br/hb-tags-api-register/internal/store"
 )
@@ -101,6 +103,98 @@ func TestCreateTagsCreated(t *testing.T) {
 	}
 	if one.Count != 1 || one.Batch != nil {
 		t.Fatalf("count = %d, batch = %v", one.Count, one.Batch)
+	}
+}
+
+func TestCreateTagsDuplicateBatchConflict(t *testing.T) {
+	pool := openTestPool(t)
+	handler := testHandler(store.New(pool))
+
+	first := perform(handler, http.MethodPost, "/api/admin/tags", `{"quantity":2,"batch":"lote-dup"}`, "test-admin-key")
+	if first.Code != http.StatusCreated {
+		t.Fatalf("first status = %d, body %s", first.Code, first.Body.Bytes())
+	}
+	second := perform(handler, http.MethodPost, "/api/admin/tags", `{"quantity":1,"batch":"lote-dup"}`, "test-admin-key")
+	if second.Code != http.StatusConflict {
+		t.Fatalf("second status = %d, body %s", second.Code, second.Body.Bytes())
+	}
+	assertErrorCode(t, second.Body.Bytes(), "conflict")
+
+	a := perform(handler, http.MethodPost, "/api/admin/tags", `{}`, "test-admin-key")
+	if a.Code != http.StatusCreated {
+		t.Fatalf("empty first status = %d, body %s", a.Code, a.Body.Bytes())
+	}
+	b := perform(handler, http.MethodPost, "/api/admin/tags", `{}`, "test-admin-key")
+	if b.Code != http.StatusCreated {
+		t.Fatalf("empty second status = %d, body %s", b.Code, b.Body.Bytes())
+	}
+}
+
+func TestInsertGeneratedTagsSkipsExistingIDs(t *testing.T) {
+	pool := openTestPool(t)
+	st := store.New(pool)
+	ctx := context.Background()
+
+	existing := "23456789AB"
+	if _, err := pool.Exec(ctx, `INSERT INTO tag (id, batch) VALUES ($1, 'pre')`, existing); err != nil {
+		t.Fatal(err)
+	}
+
+	fresh := []string{"23456789AC", "23456789AD", "23456789AE"}
+	calls := 0
+	gen := func(n int) ([]string, error) {
+		calls++
+		if calls == 1 {
+			out := make([]string, 0, n)
+			out = append(out, existing)
+			for _, id := range fresh {
+				if len(out) >= n {
+					break
+				}
+				out = append(out, id)
+			}
+			for len(out) < n {
+				more, err := ids.Generate(n - len(out))
+				if err != nil {
+					return nil, err
+				}
+				out = append(out, more...)
+			}
+			return out[:n], nil
+		}
+		return ids.Generate(n)
+	}
+	newCode := func() (string, error) {
+		return auth.GenerateAccessCode(ids.Alphabet)
+	}
+
+	created, err := st.InsertGeneratedTags(ctx, 2, nil, gen, newCode, auth.HashSecret)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(created) != 2 {
+		t.Fatalf("created = %d", len(created))
+	}
+	seen := map[string]struct{}{}
+	for _, tag := range created {
+		if tag.ID == existing {
+			t.Fatalf("returned existing id %s", tag.ID)
+		}
+		if !ids.Valid(tag.ID) {
+			t.Fatalf("invalid id %s", tag.ID)
+		}
+		if _, ok := seen[tag.ID]; ok {
+			t.Fatalf("duplicate id %s", tag.ID)
+		}
+		seen[tag.ID] = struct{}{}
+	}
+
+	var count int
+	if err := pool.QueryRow(ctx, `SELECT COUNT(*) FROM tag WHERE id = $1`, existing).Scan(&count); err != nil {
+		t.Fatal(err)
+	}
+	if count != 1 {
+		t.Fatalf("existing row count = %d", count)
 	}
 }
 

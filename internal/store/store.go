@@ -70,7 +70,9 @@ type IDGenerator func(n int) ([]string, error)
 
 // InsertGeneratedTags inserts quantity rows with status GENERATED inside one transaction.
 // Each row gets a pin_hash from a fresh access code. Plaintext codes are returned once.
-// After idInsertAttempts the transaction rolls back if the batch is incomplete.
+// A non-nil batch that already exists on any tag returns ErrConflict.
+// Candidate ids that already exist are filtered out before insert; ON CONFLICT (id)
+// covers races. After idInsertAttempts the transaction rolls back if the batch is incomplete.
 func (s *Store) InsertGeneratedTags(ctx context.Context, quantity int, batch *string, generate IDGenerator, newCode AccessCodeGenerator, hash AccessCodeHasher) ([]GeneratedTag, error) {
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
@@ -78,12 +80,29 @@ func (s *Store) InsertGeneratedTags(ctx context.Context, quantity int, batch *st
 	}
 	defer tx.Rollback(ctx)
 
+	if batch != nil {
+		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1, 0))`, *batch); err != nil {
+			return nil, err
+		}
+		var exists bool
+		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM tag WHERE batch = $1)`, *batch).Scan(&exists); err != nil {
+			return nil, err
+		}
+		if exists {
+			return nil, ErrConflict
+		}
+	}
+
 	created := make([]GeneratedTag, 0, quantity)
+	seen := make(map[string]struct{}, quantity)
 	for attempt := 0; attempt < idInsertAttempts && len(created) < quantity; attempt++ {
 		need := quantity - len(created)
-		ids, err := generate(need)
+		ids, err := uniqueNewTagIDs(ctx, tx, generate, need, seen)
 		if err != nil {
 			return nil, err
+		}
+		if len(ids) == 0 {
+			continue
 		}
 		codes := make([]string, len(ids))
 		hashes := make([]string, len(ids))
@@ -103,7 +122,7 @@ func (s *Store) InsertGeneratedTags(ctx context.Context, quantity int, batch *st
 			INSERT INTO tag (id, batch, pin_hash)
 			SELECT t.id, $2, t.pin_hash
 			FROM unnest($1::text[], $3::text[]) AS t(id, pin_hash)
-			ON CONFLICT DO NOTHING
+			ON CONFLICT (id) DO NOTHING
 			RETURNING id, status::text, pin_hash
 		`, ids, batch, hashes)
 		if err != nil {
@@ -123,6 +142,10 @@ func (s *Store) InsertGeneratedTags(ctx context.Context, quantity int, batch *st
 			byID[id] = codes[i]
 		}
 		for _, row := range got {
+			if _, ok := seen[row.ID]; ok {
+				continue
+			}
+			seen[row.ID] = struct{}{}
 			created = append(created, GeneratedTag{
 				ID:         row.ID,
 				Status:     row.Status,
@@ -137,6 +160,63 @@ func (s *Store) InsertGeneratedTags(ctx context.Context, quantity int, batch *st
 		return nil, err
 	}
 	return created, nil
+}
+
+// uniqueNewTagIDs returns up to need ids that are not in reserved and not already in tag.
+func uniqueNewTagIDs(ctx context.Context, tx pgx.Tx, generate IDGenerator, need int, reserved map[string]struct{}) ([]string, error) {
+	out := make([]string, 0, need)
+	local := make(map[string]struct{}, need)
+	for attempt := 0; attempt < idInsertAttempts && len(out) < need; attempt++ {
+		candidates, err := generate(need - len(out))
+		if err != nil {
+			return nil, err
+		}
+		filtered := make([]string, 0, len(candidates))
+		for _, id := range candidates {
+			if _, ok := reserved[id]; ok {
+				continue
+			}
+			if _, ok := local[id]; ok {
+				continue
+			}
+			filtered = append(filtered, id)
+		}
+		if len(filtered) == 0 {
+			continue
+		}
+		existing, err := existingTagIDs(ctx, tx, filtered)
+		if err != nil {
+			return nil, err
+		}
+		for _, id := range filtered {
+			if _, ok := existing[id]; ok {
+				continue
+			}
+			local[id] = struct{}{}
+			out = append(out, id)
+			if len(out) == need {
+				break
+			}
+		}
+	}
+	return out, nil
+}
+
+func existingTagIDs(ctx context.Context, tx pgx.Tx, ids []string) (map[string]struct{}, error) {
+	rows, err := tx.Query(ctx, `SELECT id FROM tag WHERE id = ANY($1::text[])`, ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := make(map[string]struct{}, len(ids))
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		out[id] = struct{}{}
+	}
+	return out, rows.Err()
 }
 
 // AssignAccessCodes sets pin_hash on GENERATED tags that still lack one.
