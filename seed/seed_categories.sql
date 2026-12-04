@@ -15,14 +15,6 @@ INSERT INTO category (slug, name, fields_schema) VALUES (
       "maxLength": 40
     },
     {
-      "key": "identity.photo_url",
-      "label": "Foto",
-      "type": "image",
-      "required": true,
-      "group": "identity",
-      "visibility": "public"
-    },
-    {
       "key": "extra.species",
       "label": "Espécie",
       "type": "enum",
@@ -268,76 +260,12 @@ INSERT INTO category (slug, name, fields_schema) VALUES (
       "hint": "Prefira apelido ou primeiro nome"
     },
     {
-      "key": "identity.photo_url",
-      "label": "Foto",
-      "type": "image",
-      "required": false,
-      "group": "identity",
-      "visibility": "public"
-    },
-    {
-      "key": "identity.age_range",
-      "label": "Faixa etária",
-      "type": "enum",
-      "required": true,
-      "group": "identity",
-      "visibility": "public",
-      "options": [
-        {
-          "value": "0-12",
-          "label": "0 a 12 anos"
-        },
-        {
-          "value": "13-17",
-          "label": "13 a 17 anos"
-        },
-        {
-          "value": "18-59",
-          "label": "18 a 59 anos"
-        },
-        {
-          "value": "60-69",
-          "label": "60 a 69 anos"
-        },
-        {
-          "value": "70-79",
-          "label": "70 a 79 anos"
-        },
-        {
-          "value": "80+",
-          "label": "80 anos ou mais"
-        }
-      ]
-    },
-    {
       "key": "identity.birth_date",
       "label": "Data de nascimento",
       "type": "date",
       "required": false,
       "group": "identity",
       "visibility": "private"
-    },
-    {
-      "key": "identity.language",
-      "label": "Idioma",
-      "type": "enum",
-      "required": false,
-      "group": "identity",
-      "visibility": "public",
-      "options": [
-        {
-          "value": "pt-BR",
-          "label": "Português"
-        },
-        {
-          "value": "en",
-          "label": "Inglês"
-        },
-        {
-          "value": "es",
-          "label": "Espanhol"
-        }
-      ]
     },
     {
       "key": "health.blood_type",
@@ -389,10 +317,9 @@ INSERT INTO category (slug, name, fields_schema) VALUES (
       "key": "health.allergies",
       "label": "Alergias",
       "type": "text_list",
-      "required": true,
+      "required": false,
       "group": "health",
-      "visibility": "public",
-      "hint": "Se não houver, informe \"nenhuma\""
+      "visibility": "public"
     },
     {
       "key": "health.critical_alerts",
@@ -602,76 +529,12 @@ INSERT INTO category (slug, name, fields_schema) VALUES (
       "hint": "Prefira apelido ou primeiro nome"
     },
     {
-      "key": "identity.photo_url",
-      "label": "Foto",
-      "type": "image",
-      "required": false,
-      "group": "identity",
-      "visibility": "private"
-    },
-    {
-      "key": "identity.age_range",
-      "label": "Faixa etária",
-      "type": "enum",
-      "required": true,
-      "group": "identity",
-      "visibility": "public",
-      "options": [
-        {
-          "value": "0-12",
-          "label": "0 a 12 anos"
-        },
-        {
-          "value": "13-17",
-          "label": "13 a 17 anos"
-        },
-        {
-          "value": "18-59",
-          "label": "18 a 59 anos"
-        },
-        {
-          "value": "60-69",
-          "label": "60 a 69 anos"
-        },
-        {
-          "value": "70-79",
-          "label": "70 a 79 anos"
-        },
-        {
-          "value": "80+",
-          "label": "80 anos ou mais"
-        }
-      ]
-    },
-    {
       "key": "identity.birth_date",
       "label": "Data de nascimento",
       "type": "date",
       "required": false,
       "group": "identity",
       "visibility": "private"
-    },
-    {
-      "key": "identity.language",
-      "label": "Idioma",
-      "type": "enum",
-      "required": false,
-      "group": "identity",
-      "visibility": "public",
-      "options": [
-        {
-          "value": "pt-BR",
-          "label": "Português"
-        },
-        {
-          "value": "en",
-          "label": "Inglês"
-        },
-        {
-          "value": "es",
-          "label": "Espanhol"
-        }
-      ]
     },
     {
       "key": "health.blood_type",
@@ -723,10 +586,9 @@ INSERT INTO category (slug, name, fields_schema) VALUES (
       "key": "health.allergies",
       "label": "Alergias",
       "type": "text_list",
-      "required": true,
+      "required": false,
       "group": "health",
-      "visibility": "public",
-      "hint": "Se não houver, informe \"nenhuma\""
+      "visibility": "public"
     },
     {
       "key": "health.critical_alerts",

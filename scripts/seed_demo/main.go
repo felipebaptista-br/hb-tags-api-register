@@ -134,7 +134,7 @@ func run() error {
 	// tags[0] stays GENERATED (scan → activate)
 	// tags[1] ACTIVATED elderly public profile
 	if err := activateTag(token, tags[1].ID, "elderly", map[string]any{
-		"identity": map[string]any{"display_name": "Dona Ana", "age_range": "70-79"},
+		"identity": map[string]any{"display_name": "Dona Ana", "birth_date": "1952-03-15"},
 		"health":   map[string]any{"allergies": []string{"Dipirona"}},
 		"contacts": []map[string]any{{"name": "Maria Demo", "phone": "+5511999990001"}},
 	}); err != nil {

@@ -523,7 +523,7 @@ Sem autenticação. Lista categorias com `active = true`, ordenadas pelo nome.
 }
 ```
 
-`fields_schema` é o JSON gravado na categoria. Se estiver nulo no banco, a resposta traz `null`.
+`fields_schema` é o JSON gravado na categoria. Se estiver nulo no banco, a resposta traz `null`. O schema ativo (seed/migrate) **não** inclui `identity.photo_url` / campos `type: "image"`, `identity.language` nem `identity.age_range`. `health.allergies` é opcional (`required: false`). Em idosos e neurodivergentes, `health.critical_alerts` inclui a option `has_pacemaker` (“Tem marca-passo”). Datas (`identity.birth_date` / `extra.birth_date`) usam string `YYYY-MM-DD`. A API não valida chaves obrigatórias do schema na ativação: `profile_data` antigo com foto/idioma/faixa etária continua legível em `/api/me` e no perfil público filtrado.
 
 ### GET /healthz
 
