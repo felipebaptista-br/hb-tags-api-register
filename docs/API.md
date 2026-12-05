@@ -71,7 +71,7 @@ Erro:
 {"error":"codigo_curto"}
 ```
 
-Não há detalhe interno (SQL, stack, corpo do perfil).
+Não há detalhe interno (SQL, stack, corpo do perfil) nem campo `message`. Textos de UI em português vivem no client; catálogo oficial chave → texto (com overrides por operação): [`ERRORS.md`](ERRORS.md). Prompt para aplicar no front: [`FRONT_ERRORS_PROMPT.md`](FRONT_ERRORS_PROMPT.md).
 
 | Código | HTTP | Quando |
 | --- | --- | --- |
@@ -105,6 +105,7 @@ E-mails de código saem pelo EmailJS (`EMAILJS_SERVICE_ID`, `EMAILJS_TEMPLATE_ID
 | --- | --- | --- | --- |
 | POST | `/api/admin/tags` | `x-api-key` | Cria tags `GENERATED` e devolve o `access_code` |
 | POST | `/api/admin/tags/access-codes` | `x-api-key` | Gera `access_code` para tags antigas sem `pin_hash` |
+| POST | `/api/admin/tags/{id}/reset` | `x-api-key` | Zera dono/perfil e volta a tag a `GENERATED` |
 | GET | `/api/admin/tags` | `x-api-key` | Lista tags em JSON ou CSV |
 | POST | `/api/admin/tags/qrs` | `x-api-key` | Cria tags e devolve um ZIP de QR |
 | GET | `/api/admin/tags/qrs` | `x-api-key` | Exporta o ZIP das tags ainda `GENERATED` |
@@ -165,6 +166,25 @@ Corpo JSON, no máximo 4 KB:
 ### POST /api/admin/tags/access-codes
 
 Gera `access_code` para tags `GENERATED` sem `pin_hash` (lotes antigos). Mesma autenticação admin. Corpo opcional `{"batch":"lote-2026-10"}`. `200` com o mesmo formato de tags + `access_code`.
+
+### POST /api/admin/tags/{id}/reset
+
+Apaga os dados da pulseira e devolve o status a `GENERATED` para reativação. Mesma autenticação admin. Só `POST`. Sem corpo.
+
+Zera `user_id`, `category_id`, `profile_data` e `activated_at`. Mantém `id`, `batch`, `pin_hash` e `created_at`. Aceita `ACTIVATED`, `LOST` e `SUSPENDED`.
+
+`200`:
+
+```json
+{
+  "id": "23456789AB",
+  "status": "GENERATED",
+  "batch": "lote-2026-10",
+  "url": "https://hbtags.com.br/23456789AB"
+}
+```
+
+Id fora do alfabeto ou inexistente: `404 {"error":"not_found"}`. Já `GENERATED`: `409 {"error":"conflict"}`.
 
 ### GET /api/admin/tags
 
@@ -474,7 +494,7 @@ Efeito: `status` passa a `ACTIVATED`, grava `user_id`, `category_id`, `profile_d
 
 Marca uma pulseira `ACTIVATED` do dono como `SUSPENDED`. Exige Bearer. Só `POST`. Não lê corpo. O `id` fora do formato: `404 {"error":"not_found"}`.
 
-A mudança não volta atrás nesta versão. Outro status, outro dono ou id inexistente: `409 {"error":"conflict"}`.
+Irreversível para o dono; o admin pode reabrir com `POST /api/admin/tags/{id}/reset`. Outro status, outro dono ou id inexistente: `409 {"error":"conflict"}`.
 
 `200`:
 

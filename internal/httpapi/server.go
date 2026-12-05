@@ -55,6 +55,7 @@ func (a *api) routes() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/api/admin/tags/access-codes", a.adminAccessCodes)
 	mux.HandleFunc("/api/admin/tags/qrs", a.adminTagQRs)
+	mux.HandleFunc("/api/admin/tags/{id}/reset", a.adminTagReset)
 	mux.HandleFunc("/api/admin/tags", a.adminTags)
 
 	mux.HandleFunc("/api/auth/register", a.withCORSWrite(a.register))

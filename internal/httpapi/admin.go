@@ -69,6 +69,42 @@ func (a *api) createTags(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+func (a *api) adminTagReset(w http.ResponseWriter, r *http.Request) {
+	if !authorized(r, a.cfg.AdminAPIKey) {
+		writeError(w, http.StatusUnauthorized, "unauthorized")
+		return
+	}
+	if r.Method != http.MethodPost {
+		writeError(w, http.StatusMethodNotAllowed, "method_not_allowed")
+		return
+	}
+	id := r.PathValue("id")
+	if !ids.Valid(id) {
+		writeError(w, http.StatusNotFound, "not_found")
+		return
+	}
+	tag, err := a.store.ResetTagByID(r.Context(), id)
+	if err != nil {
+		if errors.Is(err, store.ErrNotFound) {
+			writeError(w, http.StatusNotFound, "not_found")
+			return
+		}
+		if errors.Is(err, store.ErrConflict) {
+			writeError(w, http.StatusConflict, "conflict")
+			return
+		}
+		a.logger.Error("admin_tag_reset", "request_id", requestIDFrom(r.Context()), "err", err)
+		writeError(w, http.StatusInternalServerError, "internal")
+		return
+	}
+	writeJSON(w, http.StatusOK, listedTagJSON{
+		ID:     tag.ID,
+		Status: tag.Status,
+		Batch:  tag.Batch,
+		URL:    a.tagURL(tag.ID),
+	})
+}
+
 func (a *api) adminAccessCodes(w http.ResponseWriter, r *http.Request) {
 	if !authorized(r, a.cfg.AdminAPIKey) {
 		writeError(w, http.StatusUnauthorized, "unauthorized")

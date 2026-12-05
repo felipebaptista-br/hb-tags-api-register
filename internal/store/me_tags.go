@@ -132,7 +132,7 @@ func (s *Store) UpdateOwnerTag(ctx context.Context, userID, tagID string, catego
 	return nil
 }
 
-// SuspendOwnerTag sets SUSPENDED. Irreversible.
+// SuspendOwnerTag sets SUSPENDED. Irreversible for the owner (admin can reset).
 func (s *Store) SuspendOwnerTag(ctx context.Context, userID, tagID string) error {
 	tag, err := s.pool.Exec(ctx, `
 		UPDATE tag SET status = 'SUSPENDED'
@@ -145,6 +145,39 @@ func (s *Store) SuspendOwnerTag(ctx context.Context, userID, tagID string) error
 		return ErrConflict
 	}
 	return nil
+}
+
+// ResetTagByID clears ownership and profile, returning the tag to GENERATED.
+// Keeps id, batch, pin_hash and created_at. ErrNotFound if missing; ErrConflict if already GENERATED.
+func (s *Store) ResetTagByID(ctx context.Context, tagID string) (ListedTag, error) {
+	var out ListedTag
+	err := s.pool.QueryRow(ctx, `
+		UPDATE tag
+		SET status = 'GENERATED',
+		    user_id = NULL,
+		    category_id = NULL,
+		    profile_data = NULL,
+		    activated_at = NULL
+		WHERE id = $1 AND status <> 'GENERATED'
+		RETURNING id, status::text, batch
+	`, tagID).Scan(&out.ID, &out.Status, &out.Batch)
+	if err == nil {
+		return out, nil
+	}
+	if !errors.Is(err, pgx.ErrNoRows) {
+		return ListedTag{}, err
+	}
+	status, found, err := s.TagStatus(ctx, tagID)
+	if err != nil {
+		return ListedTag{}, err
+	}
+	if !found {
+		return ListedTag{}, ErrNotFound
+	}
+	if status == "GENERATED" {
+		return ListedTag{}, ErrConflict
+	}
+	return ListedTag{}, ErrConflict
 }
 
 func nullableJSON(profile *json.RawMessage) any {

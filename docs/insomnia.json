@@ -200,6 +200,18 @@
       "metaSortKey": -13
     },
     {
+      "_id": "req_admin_tag_reset",
+      "_type": "request",
+      "parentId": "wrk_hbtags",
+      "name": "POST /api/admin/tags/{id}/reset",
+      "method": "POST",
+      "url": "{{ _.base_url }}/api/admin/tags/23456789AB/reset",
+      "body": {},
+      "headers": [{"name": "x-api-key", "value": "{{ _.api_key }}"}],
+      "authentication": {},
+      "metaSortKey": -12.5
+    },
+    {
       "_id": "req_admin_tags_get",
       "_type": "request",
       "parentId": "wrk_hbtags",

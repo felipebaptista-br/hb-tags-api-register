@@ -198,6 +198,116 @@ func TestInsertGeneratedTagsSkipsExistingIDs(t *testing.T) {
 	}
 }
 
+func TestAdminTagReset(t *testing.T) {
+	pool := openTestPool(t)
+	handler := testHandler(store.New(pool))
+
+	created := perform(handler, http.MethodPost, "/api/admin/tags", `{"quantity":1,"batch":"lote-reset"}`, "test-admin-key")
+	if created.Code != http.StatusCreated {
+		t.Fatalf("create %d %s", created.Code, created.Body.Bytes())
+	}
+	var tags struct {
+		Tags []struct {
+			ID string `json:"id"`
+		} `json:"tags"`
+	}
+	if err := json.Unmarshal(created.Body.Bytes(), &tags); err != nil || len(tags.Tags) != 1 {
+		t.Fatal(err)
+	}
+	tagID := tags.Tags[0].ID
+
+	unauthorized := perform(handler, http.MethodPost, "/api/admin/tags/"+tagID+"/reset", "", "")
+	if unauthorized.Code != http.StatusUnauthorized {
+		t.Fatalf("unauthorized status = %d", unauthorized.Code)
+	}
+	assertErrorCode(t, unauthorized.Body.Bytes(), "unauthorized")
+
+	invalid := perform(handler, http.MethodPost, "/api/admin/tags/not-a-valid/reset", "", "test-admin-key")
+	if invalid.Code != http.StatusNotFound {
+		t.Fatalf("invalid id status = %d", invalid.Code)
+	}
+	assertErrorCode(t, invalid.Body.Bytes(), "not_found")
+
+	already := perform(handler, http.MethodPost, "/api/admin/tags/"+tagID+"/reset", "", "test-admin-key")
+	if already.Code != http.StatusConflict {
+		t.Fatalf("already generated status = %d %s", already.Code, already.Body.Bytes())
+	}
+	assertErrorCode(t, already.Body.Bytes(), "conflict")
+
+	ctx := context.Background()
+	if _, err := pool.Exec(ctx, `
+		INSERT INTO category (slug, name, fields_schema)
+		VALUES ('pet', 'Pets', '{"version":1,"fields":[]}'::jsonb)
+		ON CONFLICT (slug) DO NOTHING
+	`); err != nil {
+		t.Fatal(err)
+	}
+	var categoryID string
+	if err := pool.QueryRow(ctx, `SELECT id::text FROM category WHERE slug = 'pet'`).Scan(&categoryID); err != nil {
+		t.Fatal(err)
+	}
+	var userID string
+	if err := pool.QueryRow(ctx, `
+		INSERT INTO "user" (name, email, password_hash, email_verified_at, consent_at)
+		VALUES ('Reset', 'reset-tag@example.com', 'hash', now(), now())
+		RETURNING id::text
+	`).Scan(&userID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, `
+		UPDATE tag
+		SET status = 'ACTIVATED',
+		    user_id = $2::uuid,
+		    category_id = $3::uuid,
+		    profile_data = '{"identity":{"display_name":"Rex"}}'::jsonb,
+		    activated_at = now()
+		WHERE id = $1
+	`, tagID, userID, categoryID); err != nil {
+		t.Fatal(err)
+	}
+
+	reset := perform(handler, http.MethodPost, "/api/admin/tags/"+tagID+"/reset", "", "test-admin-key")
+	if reset.Code != http.StatusOK {
+		t.Fatalf("reset %d %s", reset.Code, reset.Body.Bytes())
+	}
+	var body struct {
+		ID     string  `json:"id"`
+		Status string  `json:"status"`
+		Batch  *string `json:"batch"`
+		URL    string  `json:"url"`
+	}
+	if err := json.Unmarshal(reset.Body.Bytes(), &body); err != nil {
+		t.Fatal(err)
+	}
+	if body.ID != tagID || body.Status != "GENERATED" {
+		t.Fatalf("reset body = %#v", body)
+	}
+	if body.Batch == nil || *body.Batch != "lote-reset" {
+		t.Fatalf("batch = %v", body.Batch)
+	}
+
+	resolve := perform(handler, http.MethodGet, "/api/tags/"+tagID+"/resolve", "", "")
+	var payload map[string]string
+	if err := json.Unmarshal(resolve.Body.Bytes(), &payload); err != nil {
+		t.Fatal(err)
+	}
+	if payload["action"] != "activate" {
+		t.Fatalf("resolve after reset = %#v", payload)
+	}
+
+	second := perform(handler, http.MethodPost, "/api/admin/tags/"+tagID+"/reset", "", "test-admin-key")
+	if second.Code != http.StatusConflict {
+		t.Fatalf("second reset status = %d %s", second.Code, second.Body.Bytes())
+	}
+	assertErrorCode(t, second.Body.Bytes(), "conflict")
+
+	missing := perform(handler, http.MethodPost, "/api/admin/tags/23456789ZZ/reset", "", "test-admin-key")
+	if missing.Code != http.StatusNotFound {
+		t.Fatalf("missing status = %d", missing.Code)
+	}
+	assertErrorCode(t, missing.Body.Bytes(), "not_found")
+}
+
 func TestUnknownRouteIsJSON(t *testing.T) {
 	rec := perform(testHandler(nil), http.MethodGet, "/missing", "", "")
 	if rec.Code != http.StatusNotFound {

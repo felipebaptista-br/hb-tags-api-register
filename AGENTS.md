@@ -41,6 +41,7 @@ Handlers em `httpapi`; persistência em `store`; sem regra de negócio em `main`
 - Tag `GENERATED` sem dono: `user_id`, `category_id`, `profile_data`, `activated_at` nulos (check constraint).
 - Categoria (`category_slug`) só na ativação; PATCH do dono pode trocar depois.
 - `batch` (lote admin): opcional; se informado, **não pode reutilizar** nome já existente → `409 conflict`. Sem `batch`, vários POSTs ok.
+- Suspend do dono (`POST /api/me/tags/{id}/suspend`) é irreversível **para o dono**. Admin pode reabrir com `POST /api/admin/tags/{id}/reset` (volta a `GENERATED`, zera dono/perfil; mantém `id`/`batch`/`pin_hash`).
 
 ### Categorias e `fields_schema`
 
@@ -67,9 +68,11 @@ Handlers em `httpapi`; persistência em `store`; sem regra de negócio em `main`
 
 ### Erros HTTP
 
-Formato único: `{"error":"codigo_curto"}`. Códigos conhecidos: `unauthorized`, `invalid_code`, `invalid_body`, `invalid_query`, `email_taken`, `conflict`, `not_found`, `method_not_allowed`, `rate_limited`, `timeout`, `internal`, `id_generation_failed`, `unavailable`.
+Formato único: `{"error":"codigo_curto"}` (sem `message` no wire). Códigos conhecidos: `unauthorized`, `invalid_code`, `invalid_body`, `invalid_query`, `email_taken`, `conflict`, `not_found`, `method_not_allowed`, `rate_limited`, `timeout`, `internal`, `id_generation_failed`, `unavailable`.
 
-Não inventar código novo sem atualizar `docs/API.md` (e tipos do client, se o pedido cruzar repos).
+Textos de UI em português (default + override por operação): [`docs/ERRORS.md`](docs/ERRORS.md). Prompt do client: [`docs/FRONT_ERRORS_PROMPT.md`](docs/FRONT_ERRORS_PROMPT.md).
+
+Não inventar código novo sem atualizar `docs/API.md`, `docs/ERRORS.md` e os tipos/`apiErrorCodes` do client no mesmo esforço.
 
 ## Padrões de código
 
@@ -134,7 +137,7 @@ Quando o pedido tocar o client:
 
 1. Sempre ler este `AGENTS.md` + [`docs/API.md`](docs/API.md) ao receber prompt/pedido; não inventar domínio/contrato.
 2. Diff mínimo; seguir padrões existentes (handlers, `writeError` / `writeJSON`, store).
-3. Mudança de contrato HTTP → atualizar `docs/API.md` e `docs/insomnia.json` no mesmo esforço.
+3. Mudança de contrato HTTP → atualizar `docs/API.md` e `docs/insomnia.json` no mesmo esforço. Código de erro novo ou mudança de significado → atualizar `docs/ERRORS.md` (e prompt/tipos do client).
 4. Mudança de domínio/categorias/`fields_schema`/regras operacionais relevantes → **atualizar este `AGENTS.md` no mesmo esforço**.
 5. Commit / push / PR só com pedido explícito do usuário.
 6. Falha de e-mail: ler logs (`register_mail`, `emailjs status 412/403`) e checar painel EmailJS **antes** de alterar código do mailer.
@@ -144,6 +147,8 @@ Quando o pedido tocar o client:
 ## Referências rápidas
 
 - Rotas e contratos: [`docs/API.md`](docs/API.md)
+- Erros (código → PT): [`docs/ERRORS.md`](docs/ERRORS.md)
+- Prompt erros no client: [`docs/FRONT_ERRORS_PROMPT.md`](docs/FRONT_ERRORS_PROMPT.md)
 - Coleção Insomnia: [`docs/insomnia.json`](docs/insomnia.json)
 - Template e-mail: [`docs/emailjs-template.html`](docs/emailjs-template.html)
 - Setup local / vars: [`README.md`](README.md)
