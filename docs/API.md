@@ -8,7 +8,7 @@ A URL impressa no QR é `APP_URL/{id}`. Em produção isso é `https://hbtags.co
 
 ## Modelo
 
-Três tabelas, definidas em `migrations/000001_init.up.sql`. O seed cria as categorias `pet`, `elderly` e `neurodivergent`.
+Três tabelas, definidas em `migrations/000001_init.up.sql`. O seed/migrate cria as categorias `adult`, `elderly`, `athlete` (mesmo `fields_schema`), `child`, `neurodivergent` e `pet`.
 
 ### user
 
@@ -32,7 +32,7 @@ Formulário de um tipo de pulseira.
 | Coluna | Tipo | Regra |
 | --- | --- | --- |
 | `id` | uuid | gerado pelo banco |
-| `slug` | varchar(40) | único: `pet`, `elderly` ou `neurodivergent` |
+| `slug` | varchar(40) | único: `adult`, `elderly`, `athlete`, `child`, `neurodivergent`, `pet` |
 | `name` | varchar(80) | obrigatório |
 | `fields_schema` | jsonb | objeto ou nulo. Descreve os campos do perfil |
 | `active` | boolean | padrão `true`. Só as ativas aparecem em `GET /api/categories` |
@@ -523,7 +523,7 @@ Sem autenticação. Lista categorias com `active = true`, ordenadas pelo nome.
 }
 ```
 
-`fields_schema` é o JSON gravado na categoria. Se estiver nulo no banco, a resposta traz `null`. O schema ativo (seed/migrate) **não** inclui `identity.photo_url` / campos `type: "image"`, `identity.language` nem `identity.age_range`. `health.allergies` é opcional (`required: false`). Em idosos e neurodivergentes, `health.critical_alerts` inclui a option `has_pacemaker` (“Tem marca-passo”). Datas (`identity.birth_date` / `extra.birth_date`) usam string `YYYY-MM-DD`. A API não valida chaves obrigatórias do schema na ativação: `profile_data` antigo com foto/idioma/faixa etária continua legível em `/api/me` e no perfil público filtrado.
+`fields_schema` é o JSON gravado na categoria. Se estiver nulo no banco, a resposta traz `null`. O schema ativo (seed/migrate) **não** inclui `identity.photo_url` / campos `type: "image"`, `identity.language` nem `identity.age_range`. `health.allergies` é opcional (`required: false`). Adultos/idosos/esportistas/neurodivergentes incluem `has_pacemaker` em `health.critical_alerts`; crianças não. Datas (`identity.birth_date` / `extra.birth_date`) usam string `YYYY-MM-DD`. Vacina antirrábica do pet é texto `MM/AAAA` (`extra.rabies_vaccine`); outras vacinas reutilizam o tipo `medications` (`extra.other_vaccines`). A API não valida chaves obrigatórias do schema na ativação: `profile_data` antigo continua legível em `/api/me` e no perfil público filtrado.
 
 ### GET /healthz
 

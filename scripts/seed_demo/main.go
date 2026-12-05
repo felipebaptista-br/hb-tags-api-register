@@ -134,7 +134,11 @@ func run() error {
 	// tags[0] stays GENERATED (scan → activate)
 	// tags[1] ACTIVATED elderly public profile
 	if err := activateTag(token, tags[1].ID, "elderly", map[string]any{
-		"identity": map[string]any{"display_name": "Dona Ana", "birth_date": "1952-03-15"},
+		"identity": map[string]any{
+			"full_name":    "Ana Souza",
+			"display_name": "Dona Ana",
+			"birth_date":   "1952-03-15",
+		},
 		"health":   map[string]any{"allergies": []string{"Dipirona"}},
 		"contacts": []map[string]any{{"name": "Maria Demo", "phone": "+5511999990001"}},
 	}); err != nil {
@@ -144,8 +148,15 @@ func run() error {
 	// tags[2] ACTIVATED then SUSPENDED
 	if err := activateTag(token, tags[2].ID, "pet", map[string]any{
 		"identity": map[string]any{"display_name": "Rex"},
-		"contacts": []map[string]any{{"name": "Maria Demo", "phone": "+5511999990001"}},
-		"extra":    map[string]any{"notes": "Demo suspensa"},
+		"extra": map[string]any{
+			"tutor_name":  "Maria Demo",
+			"tutor_phone": "+5511999990001",
+			"species":     "dog",
+			"breed":       "SRD",
+			"sex":         "male",
+			"neutered":    true,
+			"temperament": "docile",
+		},
 	}); err != nil {
 		return fmt.Errorf("activate for suspend: %w", err)
 	}
@@ -155,9 +166,13 @@ func run() error {
 
 	// tags[3] ACTIVATED then LOST via SQL
 	if err := activateTag(token, tags[3].ID, "neurodivergent", map[string]any{
-		"identity":     map[string]any{"display_name": "Pedro"},
+		"identity": map[string]any{"full_name": "Pedro Silva"},
+		"extra": map[string]any{
+			"guardians":          []string{"Maria Demo"},
+			"communication_mode": "verbal",
+		},
 		"contacts":     []map[string]any{{"name": "Maria Demo", "phone": "+5511999990001"}},
-		"instructions": map[string]any{"how_to_help": "Falar com calma"},
+		"instructions": map[string]any{"what_helps": "Falar com calma"},
 	}); err != nil {
 		return fmt.Errorf("activate for lost: %w", err)
 	}
