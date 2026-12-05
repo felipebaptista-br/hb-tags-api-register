@@ -34,12 +34,22 @@ Handlers em `httpapi`; persistência em `store`; sem regra de negócio em `main`
 ### Tags
 
 - Status: `GENERATED` → `ACTIVATED` → `LOST` ou `SUSPENDED` (conforme fluxo).
-- Id: alfabeto `^[2-9A-HJKMNP-Z]{10}$`.
+- Id: alfabeto `^[2-9A-HJKMNP-Z]{10}$`. Unicidade reforçada no insert admin (filtra colisões + `ON CONFLICT (id)`); falha → `id_generation_failed`.
 - **Não existe coluna `access_code`.** O plaintext sai só na criação admin (e em `access-codes`); o banco guarda `pin_hash`.
 - Admin ainda gera `access_code` / `pin_hash` na criação. A **ativação não exige** `access_code`: corpo só com `category_slug` + `profile_data`.
 - `user_id` na tag **não é único**: um usuário pode ter N pulseiras.
 - Tag `GENERATED` sem dono: `user_id`, `category_id`, `profile_data`, `activated_at` nulos (check constraint).
 - Categoria (`category_slug`) só na ativação; PATCH do dono pode trocar depois.
+- `batch` (lote admin): opcional; se informado, **não pode reutilizar** nome já existente → `409 conflict`. Sem `batch`, vários POSTs ok.
+
+### Categorias e `fields_schema`
+
+- Slugs ativos (seed + migrate `000005`): `adult`, `elderly`, `athlete` (**mesmo** schema), `child`, `neurodivergent`, `pet`.
+- Formulário do client é dirigido por `GET /api/categories` → `fields_schema.fields`. Grupo `extra` no back permanece `"extra"` (label “Informações Adicionais” só no front).
+- Schema ativo **não** inclui `identity.photo_url` / `type: image`, `identity.language` nem `identity.age_range`. `health.allergies` é `required: false`.
+- Marca-passo (`has_pacemaker`) em `health.critical_alerts` de adult/elderly/athlete/neurodivergent; **não** em `child`. Em auxílios (`extra.sensory_aids`) ficam óculos/auditivo/prótese — marca-passo não é duplicado ali.
+- Datas no payload: `YYYY-MM-DD` (`identity.birth_date` / `extra.birth_date`). Pet: `extra.rabies_vaccine` texto MM/AAAA; `extra.other_vaccines` tipo `medications` (nome = tipo, dose = MM/AAAA).
+- Ativação na API: valida slug ativo + `profile_data` objeto JSON (≤ 64 KB). **Não** valida `required`/enums do schema campo a campo. Perfis antigos com keys removidas continuam legíveis.
 
 ### Resolve vs público
 
@@ -86,9 +96,9 @@ Params do template: `name`, `email`, `subject`, `code`, `message`. No painel Ema
 
 ## Migrations
 
-- Arquivos em `migrations/` (`000001_init`, `000002_auth`, `000003_password_reset`, …).
+- Arquivos em `migrations/` (`000001_init`, `000002_auth`, `000003_password_reset`, `000004_category_schema_align`, `000005_categories_expand`, …).
 - Não alterar migrations já aplicadas em produção; criar versão nova.
-- `purpose` em `email_challenge` inclui `password_reset` (migration 3).
+- `purpose` em `email_challenge` inclui `password_reset` (migration 3). `000004`/`000005` alinham/expandem `category.fields_schema` (sem migrar `profile_data` legado).
 - Local: `make migrate-up` (ou `psql` / binário migrate se `make`/`migrate.exe` falharem no Windows).
 - Render: `preDeployCommand` com `/migrate -path /migrations -database "$DATABASE_URL" up` quando o plano permitir.
 
@@ -112,18 +122,23 @@ Params do template: `name`, `email`, `subject`, `code`, `message`. No painel Ema
 Quando o pedido tocar o client:
 
 - Paths da API têm prefixo `/api` (ex. `/api/tags/{id}/resolve`). `NEXT_PUBLIC_API_URL` é a origem da API; o path no `fetch` deve incluir `/api` ou a base já deve terminá-lo de forma consistente — não misturar.
-- Ativação: sem campo `access_code`.
+- Ativação: sem campo `access_code`. Corpo `{ category_slug, profile_data }` com keys aninhadas conforme `fields_schema` (ex. `identity.full_name`).
+- O form de ativação/edição é **schema-driven** (`fields_schema` da API + Zod/`profile-fields`). Tipos suportados no client: `text`, `textarea`, `image`, `date`, `bool`, `enum`, `enum_multi`, `text_list`, `contacts`, `medications` — não inventar tipo novo sem atualizar client e docs.
+- Ao alinhar o client após mudança de categorias: priorizar **fluxo de ativação** das 6 categorias; hotfixes locais (`normalizeCategoryFields`) **não** devem contradizer o schema (ex. não injetar `has_pacemaker` em `child` se a API não manda).
+- Datas na UI: `DD/MM/AAAA` → payload `YYYY-MM-DD`. Grupo `extra` → label “Informações Adicionais” só no front.
 - Fluxo esqueci senha: `/auth/forgot-password` → `/auth/reset-password` → forgot/reset da API.
 - Proxy/`isAuthPath` deve incluir forgot e reset.
 
 ## Como trabalhar neste repo
 
-1. Diff mínimo; seguir padrões existentes (handlers, `writeError` / `writeJSON`, store).
-2. Mudança de contrato HTTP → atualizar `docs/API.md` e `docs/insomnia.json` no mesmo esforço.
-3. Commit / push / PR só com pedido explícito do usuário.
-4. Falha de e-mail: ler logs (`register_mail`, `emailjs status 412/403`) e checar painel EmailJS **antes** de alterar código do mailer.
-5. Preferir diagnosticar com o terminal/logs da API em execução a “adivinhar” CORS quando o fetch é server-side no Next.
-6. Não apagar geração admin de `access_code`/`pin_hash` só porque a ativação não pede mais o código — a menos que o usuário peça remoção completa.
+1. Sempre ler este `AGENTS.md` + [`docs/API.md`](docs/API.md) ao receber prompt/pedido; não inventar domínio/contrato.
+2. Diff mínimo; seguir padrões existentes (handlers, `writeError` / `writeJSON`, store).
+3. Mudança de contrato HTTP → atualizar `docs/API.md` e `docs/insomnia.json` no mesmo esforço.
+4. Mudança de domínio/categorias/`fields_schema`/regras operacionais relevantes → **atualizar este `AGENTS.md` no mesmo esforço**.
+5. Commit / push / PR só com pedido explícito do usuário.
+6. Falha de e-mail: ler logs (`register_mail`, `emailjs status 412/403`) e checar painel EmailJS **antes** de alterar código do mailer.
+7. Preferir diagnosticar com o terminal/logs da API em execução a “adivinhar” CORS quando o fetch é server-side no Next.
+8. Não apagar geração admin de `access_code`/`pin_hash` só porque a ativação não pede mais o código — a menos que o usuário peça remoção completa.
 
 ## Referências rápidas
 
