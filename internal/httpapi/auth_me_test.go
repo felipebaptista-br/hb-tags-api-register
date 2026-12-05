@@ -3,6 +3,7 @@ package httpapi
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"testing"
 
@@ -177,5 +178,70 @@ func TestPasswordReset(t *testing.T) {
 	}`, "")
 	if newLogin.Code != http.StatusOK {
 		t.Fatalf("new login %d %s", newLogin.Code, newLogin.Body.String())
+	}
+}
+
+func TestVerifyEmailResendAndMailFailure(t *testing.T) {
+	pool := openTestPool(t)
+	stub := &mailer.Stub{}
+	handler := testHandlerMail(store.New(pool), stub)
+	ctx := context.Background()
+
+	unknown := perform(handler, http.MethodPost, "/api/auth/verify-email/resend", `{
+		"email":"sumido@example.com"
+	}`, "")
+	if unknown.Code != http.StatusNoContent {
+		t.Fatalf("unknown resend %d %s", unknown.Code, unknown.Body.String())
+	}
+	if _, ok := stub.Last(); ok {
+		t.Fatal("unknown resend should not send mail")
+	}
+
+	reg := perform(handler, http.MethodPost, "/api/auth/register", `{
+		"name":"Bia","email":"bia-resend@example.com","password":"senha-forte","consent":true
+	}`, "")
+	if reg.Code != http.StatusCreated {
+		t.Fatalf("register %d %s", reg.Code, reg.Body.String())
+	}
+	first, ok := stub.Last()
+	if !ok || first.Purpose != "email_verify" {
+		t.Fatalf("first mail %#v", first)
+	}
+
+	resend := perform(handler, http.MethodPost, "/api/auth/verify-email/resend", `{
+		"email":"bia-resend@example.com"
+	}`, "")
+	if resend.Code != http.StatusNoContent {
+		t.Fatalf("resend %d %s", resend.Code, resend.Body.String())
+	}
+	second, ok := stub.Last()
+	if !ok || second.Purpose != "email_verify" || second.Code == first.Code {
+		t.Fatalf("second mail %#v first %#v", second, first)
+	}
+
+	oldCode := perform(handler, http.MethodPost, "/api/auth/verify-email", `{
+		"email":"bia-resend@example.com","code":"`+first.Code+`"
+	}`, "")
+	if oldCode.Code != http.StatusUnauthorized {
+		t.Fatalf("old code %d %s", oldCode.Code, oldCode.Body.String())
+	}
+
+	stub.FailErr = errors.New("mail boom")
+	failReg := perform(handler, http.MethodPost, "/api/auth/register", `{
+		"name":"Bia","email":"bia-fail@example.com","password":"senha-forte","consent":true
+	}`, "")
+	if failReg.Code != http.StatusInternalServerError {
+		t.Fatalf("fail register %d %s", failReg.Code, failReg.Body.String())
+	}
+	var open int
+	if err := pool.QueryRow(ctx, `
+		SELECT COUNT(*) FROM email_challenge c
+		JOIN "user" u ON u.id = c.user_id
+		WHERE u.email = 'bia-fail@example.com' AND c.purpose = 'email_verify' AND c.consumed_at IS NULL
+	`).Scan(&open); err != nil {
+		t.Fatal(err)
+	}
+	if open != 0 {
+		t.Fatalf("open challenges after mail fail = %d", open)
 	}
 }

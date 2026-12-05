@@ -22,6 +22,7 @@ type Mailer interface {
 type Stub struct {
 	mu       sync.Mutex
 	Messages []Message
+	FailErr  error // if set, next SendCode returns this error once
 }
 
 // Message is a captured stub email.
@@ -35,6 +36,11 @@ type Message struct {
 func (s *Stub) SendCode(_ context.Context, to, purpose, code string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.FailErr != nil {
+		err := s.FailErr
+		s.FailErr = nil
+		return err
+	}
 	s.Messages = append(s.Messages, Message{To: to, Purpose: purpose, Code: code})
 	return nil
 }

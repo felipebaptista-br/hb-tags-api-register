@@ -106,10 +106,11 @@ func (s *Store) UserByID(ctx context.Context, id string) (User, bool, error) {
 }
 
 // CreateEmailChallenge stores a hashed one-time code. Older open codes for the same purpose are consumed.
-func (s *Store) CreateEmailChallenge(ctx context.Context, userID, purpose, codeHash string, expiresAt time.Time) error {
+// Returns the new challenge id so callers can invalidate it if delivery fails.
+func (s *Store) CreateEmailChallenge(ctx context.Context, userID, purpose, codeHash string, expiresAt time.Time) (string, error) {
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
-		return err
+		return "", err
 	}
 	defer tx.Rollback(ctx)
 	if _, err := tx.Exec(ctx, `
@@ -117,15 +118,30 @@ func (s *Store) CreateEmailChallenge(ctx context.Context, userID, purpose, codeH
 		SET consumed_at = now()
 		WHERE user_id = $1::uuid AND purpose = $2 AND consumed_at IS NULL
 	`, userID, purpose); err != nil {
-		return err
+		return "", err
 	}
-	if _, err := tx.Exec(ctx, `
+	var id string
+	if err := tx.QueryRow(ctx, `
 		INSERT INTO email_challenge (user_id, purpose, code_hash, expires_at)
 		VALUES ($1::uuid, $2, $3, $4)
-	`, userID, purpose, codeHash, expiresAt); err != nil {
-		return err
+		RETURNING id::text
+	`, userID, purpose, codeHash, expiresAt).Scan(&id); err != nil {
+		return "", err
 	}
-	return tx.Commit(ctx)
+	if err := tx.Commit(ctx); err != nil {
+		return "", err
+	}
+	return id, nil
+}
+
+// InvalidateEmailChallenge marks a challenge as consumed (e.g. mail delivery failed after insert).
+func (s *Store) InvalidateEmailChallenge(ctx context.Context, challengeID string, now time.Time) error {
+	_, err := s.pool.Exec(ctx, `
+		UPDATE email_challenge
+		SET consumed_at = $2
+		WHERE id = $1::uuid AND consumed_at IS NULL
+	`, challengeID, now)
+	return err
 }
 
 // ConsumeEmailChallenge marks a valid open challenge as used.

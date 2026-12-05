@@ -395,11 +395,52 @@ func (a *api) sendChallenge(r *http.Request, userID, email, purpose string) erro
 	if err != nil {
 		return err
 	}
-	expires := time.Now().UTC().Add(emailCodeTTL)
-	if err := a.store.CreateEmailChallenge(r.Context(), userID, purpose, hash, expires); err != nil {
+	now := time.Now().UTC()
+	expires := now.Add(emailCodeTTL)
+	challengeID, err := a.store.CreateEmailChallenge(r.Context(), userID, purpose, hash, expires)
+	if err != nil {
 		return err
 	}
-	return a.mailer.SendCode(r.Context(), email, purpose, code)
+	if err := a.mailer.SendCode(r.Context(), email, purpose, code); err != nil {
+		_ = a.store.InvalidateEmailChallenge(r.Context(), challengeID, now)
+		return err
+	}
+	return nil
+}
+
+func (a *api) verifyEmailResend(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		methodNotAllowed(w)
+		return
+	}
+	var req struct {
+		Email string `json:"email"`
+	}
+	if !decodeJSONBody(w, r, &req) {
+		writeError(w, http.StatusBadRequest, "invalid_body")
+		return
+	}
+	email := strings.ToLower(strings.TrimSpace(req.Email))
+	if !emailPattern.MatchString(email) || len(email) > 254 {
+		writeError(w, http.StatusBadRequest, "invalid_body")
+		return
+	}
+	user, found, err := a.store.UserByEmail(r.Context(), email)
+	if err != nil {
+		a.logger.Error("verify_email_resend", "request_id", requestIDFrom(r.Context()), "err", err)
+		writeError(w, http.StatusInternalServerError, "internal")
+		return
+	}
+	if !found || user.EmailVerifiedAt != nil {
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
+	if err := a.sendChallenge(r, user.ID, user.Email, "email_verify"); err != nil {
+		a.logger.Error("verify_email_resend_mail", "request_id", requestIDFrom(r.Context()), "err", err)
+		writeError(w, http.StatusInternalServerError, "internal")
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
 }
 
 func (a *api) requireUser(w http.ResponseWriter, r *http.Request) (string, bool) {

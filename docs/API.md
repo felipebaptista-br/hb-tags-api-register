@@ -109,6 +109,7 @@ E-mails de código saem pelo EmailJS (`EMAILJS_SERVICE_ID`, `EMAILJS_TEMPLATE_ID
 | POST | `/api/admin/tags/qrs` | `x-api-key` | Cria tags e devolve um ZIP de QR |
 | GET | `/api/admin/tags/qrs` | `x-api-key` | Exporta o ZIP das tags ainda `GENERATED` |
 | POST | `/api/auth/register` | nenhuma | Cria a conta e envia o código de e-mail |
+| POST | `/api/auth/verify-email/resend` | nenhuma | Reenvia o código de verificação (opaco) |
 | POST | `/api/auth/verify-email` | nenhuma | Confirma o e-mail e devolve o JWT |
 | POST | `/api/auth/login` | nenhuma | Entra com e-mail e senha |
 | POST | `/api/auth/password/forgot` | nenhuma | Envia o código para redefinir a senha |
@@ -260,7 +261,21 @@ Campo fora da regra, JSON inválido ou corpo acima de 4 KB: `400 {"error":"inval
 
 A senha fica só como hash. A resposta não traz telefone, nome nem o código.
 
-Se o e-mail já existe e ainda não foi verificado, a API atualiza nome, telefone, senha e consentimento e envia um código novo. A resposta continua `201` com o mesmo `id`. Se o e-mail já foi verificado: `409 {"error":"email_taken"}`. Falha ao gravar ou ao enviar o e-mail: `500 {"error":"internal"}`. A conta pode já estar gravada quando o envio falha.
+Se o e-mail já existe e ainda não foi verificado, a API atualiza nome, telefone, senha e consentimento e envia um código novo. A resposta continua `201` com o mesmo `id`. Se o e-mail já foi verificado: `409 {"error":"email_taken"}`. Falha ao gravar ou ao enviar o e-mail: `500 {"error":"internal"}`. A conta pode já estar gravada quando o envio falha; o código de e-mail **só permanece válido se o envio saiu** (falha no mail invalida o challenge recém-criado).
+
+### POST /api/auth/verify-email/resend
+
+Reenvia o código `email_verify` sem exigir senha. Sem autenticação. Só `POST`. Resposta **opaca** (não revela se a conta existe).
+
+Corpo JSON, no máximo 4 KB:
+
+```json
+{"email":"maria@exemplo.com"}
+```
+
+E-mail fora do formato ou com mais de 254 caracteres: `400 {"error":"invalid_body"}`.
+
+Sucesso: `204` sem corpo. Conta inexistente ou já verificada: também `204`, **sem** e-mail. Conta não verificada: invalida códigos abertos do mesmo propósito, grava um novo e envia; o código anterior deixa de valer. Falha ao enviar: `500 {"error":"internal"}` e o challenge novo não fica aberto.
 
 ### POST /api/auth/verify-email
 

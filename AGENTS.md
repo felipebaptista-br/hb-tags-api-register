@@ -61,7 +61,8 @@ Handlers em `httpapi`; persistência em `store`; sem regra de negócio em `main`
 - JWT Bearer HS256, claims `sub` / `iat` / `exp`, validade **7 dias**. Admin: header `x-api-key` = `ADMIN_API_KEY` (sem CORS).
 - Códigos de e-mail: **6 dígitos**, **15 minutos**, uso único. Novo envio do mesmo `purpose` consome os abertos anteriores.
 - Propósitos: `email_verify`, `password_change` (Bearer + senha atual), `password_reset` (forgot/reset públicos, sem senha atual).
-- Register: persiste o usuário e depois envia o código. Falha no mail → `500`; a conta pode já existir. Re-register de e-mail não verificado atualiza e reenvia; verificado → `409 email_taken`.
+- Register: persiste o usuário e depois envia o código. Falha no mail → `500`; a conta pode já existir, mas o challenge **é invalidado** se o envio falhar (não fica código fantasma). Re-register de e-mail não verificado atualiza e reenvia; verificado → `409 email_taken`.
+- Reenvio de verificação: `POST /api/auth/verify-email/resend` com `{email}` → `204` opaco (só envia se user existe e não verificado). Preferir este path no client em vez de re-register só para reenviar.
 - Reset bem-sucedido → `200 {"token"}` (como verify-email).
 
 ### Erros HTTP

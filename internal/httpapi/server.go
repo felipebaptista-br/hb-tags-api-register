@@ -58,6 +58,7 @@ func (a *api) routes() http.Handler {
 	mux.HandleFunc("/api/admin/tags", a.adminTags)
 
 	mux.HandleFunc("/api/auth/register", a.withCORSWrite(a.register))
+	mux.HandleFunc("/api/auth/verify-email/resend", a.withCORSWrite(a.verifyEmailResend))
 	mux.HandleFunc("/api/auth/verify-email", a.withCORSWrite(a.verifyEmail))
 	mux.HandleFunc("/api/auth/login", a.withCORSWrite(a.login))
 	mux.HandleFunc("/api/auth/password/forgot", a.withCORSWrite(a.passwordForgot))

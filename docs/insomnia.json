@@ -59,6 +59,21 @@
       "metaSortKey": -19
     },
     {
+      "_id": "req_auth_verify_resend",
+      "_type": "request",
+      "parentId": "wrk_hbtags",
+      "name": "POST /api/auth/verify-email/resend",
+      "method": "POST",
+      "url": "{{ _.base_url }}/api/auth/verify-email/resend",
+      "body": {
+        "mimeType": "application/json",
+        "text": "{\n  \"email\": \"ana@example.com\"\n}"
+      },
+      "headers": [{"name": "Content-Type", "value": "application/json"}],
+      "authentication": {},
+      "metaSortKey": -18.5
+    },
+    {
       "_id": "req_auth_verify",
       "_type": "request",
       "parentId": "wrk_hbtags",
